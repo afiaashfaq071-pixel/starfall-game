@@ -1,8 +1,8 @@
-# DRIFT X (branch `drift-x`)
+# DRIFT X
 
 Phase 1 foundation only: Vite + TypeScript + Three.js, a placeholder scene (grey box on a grid), and the tools needed to measure the game on real devices. There is no car, track or drift physics yet.
 
-The Starfall game lives on `main` and is untouched. On this branch the root `index.html` is the DRIFT X page.
+Starfall, the original experimental 2D game, has been retired. This repository now holds only DRIFT X, on the single `main` branch.
 
 ## Run
 
@@ -26,5 +26,5 @@ Key `H` or the Stats button hides the overlay.
 
 ## Notes
 
-- `vercel.json` forces the Vite build for this branch. It must not be merged into `main` without approval, because it would change how Starfall deploys.
+- `vercel.json` sets the Vite build (`npm run build`, output `dist`) for the Vercel deployment.
 - Dependency versions are ranges with no lockfile yet (it could not be generated offline). Run `npm install` once and commit `package-lock.json` in the next step.
