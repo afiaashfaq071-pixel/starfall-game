@@ -1,0 +1,145 @@
+import './style.css';
+import { GameLoop } from './core/loop';
+import { FixedStepper } from './core/stepper';
+import { PerfStats } from './core/stats';
+import { InputManager } from './input/manager';
+import { KeyboardSource } from './input/keyboard';
+import { TouchSource } from './input/touch';
+import { resolveTier } from './quality';
+import { RenderView } from './render/renderer';
+import { PerfOverlay } from './ui/overlay';
+import { toggleFullscreen } from './ui/fullscreen';
+
+const PHYSICS_HZ = 60;
+
+const stage = document.getElementById('stage') as HTMLElement;
+const banner = document.getElementById('banner') as HTMLElement;
+
+function showBanner(message: string): void {
+  banner.textContent = message;
+  banner.hidden = false;
+}
+function hideBanner(): void {
+  banner.hidden = true;
+}
+
+function heapMB(): number | null {
+  // Non-standard, Chrome and Edge only. Missing elsewhere, so it is optional.
+  const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  return m ? m.usedJSHeapSize / (1024 * 1024) : null;
+}
+
+function start(): void {
+  const tier = resolveTier(window.location.search);
+
+  let view: RenderView;
+  let loop: GameLoop;
+  try {
+    view = new RenderView(stage, tier, {
+      onContextLost: () => {
+        loop.stop();
+        showBanner('Graphics context lost. Waiting for the browser to restore it...');
+      },
+      onContextRestored: () => {
+        hideBanner();
+        loop.start();
+      },
+    });
+  } catch {
+    showBanner('This browser could not start WebGL, so DRIFT X cannot run here. Try Chrome or Edge, and check that hardware acceleration is on.');
+    return;
+  }
+
+  const input = new InputManager();
+  input.add(new KeyboardSource());
+  input.add(new TouchSource(stage)); // wired in Phase 2
+
+  const stats = new PerfStats(50, heapMB);
+
+  // Placeholder physics: a heading that turns at a fixed rate. Real drift physics is Phase 2.
+  let prevAngle = 0;
+  let angle = 0;
+  const TURN_RATE = 1; // radians per second
+
+  const stepper = new FixedStepper({ fixedDt: 1 / PHYSICS_HZ, maxSteps: 5, maxFrameDt: 0.25 });
+
+  const gl = view.glInfo();
+  const loadMs = (() => {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return nav && nav.loadEventEnd > 0 ? nav.loadEventEnd : performance.now();
+  })();
+
+  const overlay = new PerfOverlay(
+    stats,
+    {
+      tier: tier.name,
+      cap: tier.targetFps,
+      physicsHz: PHYSICS_HZ,
+      loadMs,
+      size: () => view.bufferSize(),
+      meta: () => ({
+        exported_at: new Date().toISOString(),
+        tier: tier.name,
+        render_cap_fps: tier.targetFps,
+        physics_hz: PHYSICS_HZ,
+        load_ms: Math.round(loadMs),
+        user_agent: navigator.userAgent,
+        screen: `${screen.width}x${screen.height}`,
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+        device_pixel_ratio: window.devicePixelRatio,
+        buffer: `${view.bufferSize().w}x${view.bufferSize().h}`,
+        webgl2: gl.webgl2 ? 'yes' : 'no',
+        gpu_renderer: gl.renderer,
+        gpu_vendor: gl.vendor,
+        device_memory_gb: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 'n/a',
+        cpu_threads: navigator.hardwareConcurrency ?? 'n/a',
+        fullscreen: document.fullscreenElement ? 'yes' : 'no',
+      }),
+    },
+    input.state,
+  );
+
+  loop = new GameLoop(
+    {
+      update(dt) {
+        input.poll();
+        prevAngle = angle;
+        angle += TURN_RATE * dt;
+      },
+      render(alpha, frameMs, steps, dropped) {
+        const t0 = performance.now();
+        view.draw(prevAngle + (angle - prevAngle) * alpha);
+        const t1 = performance.now();
+        stats.record(t1, frameMs, t1 - t0);
+        overlay.update(t1, { steps, dropped });
+      },
+    },
+    stepper,
+    tier.targetFps,
+  );
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.code === 'KeyF') void toggleFullscreen();
+    if (e.code === 'KeyH') overlay.toggle();
+  });
+
+  // A hidden tab pauses drawing; restart the clock on return so the pause is not logged as one huge frame.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (loop.isRunning) {
+      loop.stop();
+      loop.start();
+    }
+  });
+
+  // Hooks for testing context-loss handling from the browser console.
+  (window as unknown as { driftx: unknown }).driftx = {
+    loseContext: () => view.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext(),
+    restoreContext: () => view.renderer.getContext().getExtension('WEBGL_lose_context')?.restoreContext(),
+  };
+
+  loop.start();
+}
+
+start();

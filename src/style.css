@@ -1,0 +1,101 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #0b0d10;
+  color: #e8eaed;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+}
+
+#stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#rotate {
+  display: none;
+  position: fixed;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 13, 16, 0.92);
+  font-size: 1.1rem;
+  text-align: center;
+  padding: 24px;
+  z-index: 20;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+  #rotate {
+    display: flex;
+  }
+}
+
+#banner {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(480px, 88vw);
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: #2a1214;
+  border: 1px solid #7a2a2f;
+  text-align: center;
+  z-index: 30;
+}
+
+#banner[hidden] {
+  display: none;
+}
+
+#perf {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 10;
+  font: 11px/1.35 ui-monospace, 'SF Mono', Consolas, monospace;
+}
+
+#perf pre {
+  margin: 0 0 4px;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.62);
+  border-radius: 6px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#perf .row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+#perf button {
+  font: inherit;
+  color: #e8eaed;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 6px 9px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+#perf.collapsed pre,
+#perf.collapsed button:not(.toggle) {
+  display: none;
+}
