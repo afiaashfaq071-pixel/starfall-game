@@ -1,4 +1,4 @@
-import { Effects, SkidBuffer, SmokePool, LOW_EFFECTS } from '../src/game/effects';
+import { Effects, SkidBuffer, SmokePool, LOW_EFFECTS, skidIndices } from '../src/game/effects';
 import { Game, type GameInput } from '../src/game/game';
 import { DEFAULT_PARAMS } from '../src/game/params';
 import { createState } from '../src/game/vehicle';
@@ -43,6 +43,26 @@ test('skid ring buffer wraps, keeps its size and bumps the version', () => {
   const v1 = sk.version;
   sk.addSegment(5, 5, 5, 5, 0.14);
   ok(sk.version === v1, 'zero-length segment ignored');
+});
+test('REGRESSION skid quads face up for every segment direction (they were culled when wound downwards)', () => {
+  const sk = new SkidBuffer(64);
+  const idx = skidIndices(64);
+  const dirs = 64;
+  for (let i = 0; i < dirs; i++) {
+    const a = (i / dirs) * Math.PI * 2;
+    sk.addSegment(10, -5, 10 + Math.cos(a) * 0.4, -5 + Math.sin(a) * 0.4, 0.14);
+  }
+  let down = 0;
+  const P = sk.positions;
+  for (let t = 0; t < dirs * 6; t += 3) {
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+    const ux = P[b * 3] - P[a * 3], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    const ny = uz * vx - ux * vz; // y component of (b - a) x (c - a)
+    if (!(ny > 0)) down++;
+  }
+  ok(down === 0, `${down} of ${dirs * 2} triangles face downward`);
+  ok(idx.length === 64 * 6 && Math.max(...idx) === 64 * 4 - 1, 'indices cover exactly the preallocated quads');
 });
 test('straight driving makes no smoke and no skid marks', () => {
   const g = new Game();

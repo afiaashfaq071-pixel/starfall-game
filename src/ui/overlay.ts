@@ -110,7 +110,7 @@ export class PerfOverlay {
     const cap = this.info.cap > 0 ? String(this.info.cap) : 'off';
     const i = this.input;
     const lines = [
-      `DRIFT X  M2.1  tier ${this.info.tier.toUpperCase()}`,
+      `DRIFT X  M2.4.1  tier ${this.info.tier.toUpperCase()}`,
       `FPS ${r.fps.toFixed(1)} (cap ${cap})  run avg ${this.stats.runAvgFps.toFixed(1)}`,
       `Frame ms avg ${r.avgMs.toFixed(1)}  p95 ${r.p95Ms.toFixed(1)}  max ${r.maxMs.toFixed(1)}`,
       `Spikes >${this.stats.spikeMs} ms: ${this.stats.spikes}  worst ${this.stats.worstMs.toFixed(0)} ms`,

@@ -183,10 +183,12 @@ function start(): void {
     }
   });
 
-  // Hooks for testing context-loss handling from the browser console.
+  // Hooks for testing context-loss handling from the browser console. The extension object is taken
+  // while the context is alive, because getExtension() returns null once it has been lost.
+  const loseExt = view.renderer.getContext().getExtension('WEBGL_lose_context');
   (window as unknown as { driftx: unknown }).driftx = {
-    loseContext: () => view.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext(),
-    restoreContext: () => view.renderer.getContext().getExtension('WEBGL_lose_context')?.restoreContext(),
+    loseContext: () => loseExt?.loseContext(),
+    restoreContext: () => loseExt?.restoreContext(),
   };
 
   loop.start();

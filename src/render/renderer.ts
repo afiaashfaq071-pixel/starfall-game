@@ -1,4 +1,4 @@
-import { AmbientLight, Color, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { AmbientLight, Color, DirectionalLight, Fog, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
 import { CameraRig } from '../game/camera-rig';
 import type { Effects } from '../game/effects';
@@ -22,11 +22,13 @@ export interface GlInfo {
 export class RenderView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.1, 400);
+  private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.3, 400);
   private readonly car = new CarView();
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
   private readonly observer: ResizeObserver;
+  /** ?cam=top: a high overhead view for checking skid marks and arena layout. Debug only. */
+  private readonly topView = new URLSearchParams(window.location.search).get('cam') === 'top';
 
   constructor(
     private readonly host: HTMLElement,
@@ -37,9 +39,12 @@ export class RenderView {
     this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     host.append(this.renderer.domElement);
 
-    this.scene.background = new Color(0x14171c);
-    this.scene.add(new AmbientLight(0xffffff, 0.8));
-    const sun = new DirectionalLight(0xffffff, 1.2);
+    // Haze colour matches the fog, so the far arena fades into the sky instead of shimmering as thin lines.
+    const haze = new Color(0x5d6c80);
+    this.scene.background = haze;
+    this.scene.fog = new Fog(haze, 70, 200);
+    this.scene.add(new AmbientLight(0xffffff, 1.05));
+    const sun = new DirectionalLight(0xffffff, 0.9);
     sun.position.set(4, 8, 5);
     this.scene.add(sun);
     buildArena(this.scene);
@@ -108,8 +113,13 @@ export class RenderView {
 
     const rig = this.rig;
     rig.update(frameMs / 1000, x, z, psi, cur.u, cur.w);
-    this.camera.position.set(rig.x, rig.y, rig.z);
-    this.camera.lookAt(rig.lookX, rig.lookY, rig.lookZ);
+    if (this.topView) {
+      this.camera.position.set(x, 38, z - 0.01);
+      this.camera.lookAt(x, 0, z);
+    } else {
+      this.camera.position.set(rig.x, rig.y, rig.z);
+      this.camera.lookAt(rig.lookX, rig.lookY, rig.lookZ);
+    }
     if (Math.abs(this.camera.fov - rig.fov) > 0.05) {
       this.camera.fov = rig.fov;
       this.camera.updateProjectionMatrix();

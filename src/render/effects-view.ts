@@ -11,7 +11,7 @@ import {
   PlaneGeometry,
   Scene,
 } from 'three';
-import type { Effects } from '../game/effects';
+import { skidIndices, type Effects } from '../game/effects';
 
 function puffTexture(): CanvasTexture {
   const c = document.createElement('canvas');
@@ -56,14 +56,10 @@ export class EffectsView {
     this.skidAttr = new BufferAttribute(fx.skid.positions, 3);
     this.skidAttr.setUsage(DynamicDrawUsage);
     geo.setAttribute('position', this.skidAttr);
-    const index = new Uint16Array(quads * 6);
-    for (let q = 0; q < quads; q++) {
-      const v = q * 4;
-      index.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
-    }
+    const index = skidIndices(quads);
     geo.setIndex(new BufferAttribute(index, 1));
     geo.setDrawRange(0, 0);
-    this.skidMesh = new Mesh(geo, new MeshBasicMaterial({ color: 0x0a0a0a, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.skidMesh = new Mesh(geo, new MeshBasicMaterial({ color: 0x050607, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.skidMesh.frustumCulled = false;
     scene.add(this.skidMesh);
   }

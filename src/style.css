@@ -246,6 +246,19 @@ body {
   #hud .hint {
     display: none;
   }
+
+  /* The GAS button sits at the bottom right, so the speed readout moves to the free space between the pedals and the steering. */
+  #hud .bottom {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  #hud .speed {
+    font-size: 36px;
+  }
 }
 
 #touch {
@@ -331,7 +344,8 @@ body {
 }
 
 #touch .pause {
-  right: calc(max(32px, env(safe-area-inset-right)) + 64px);
+  /* 28 px of clear space between Pause and Reset, so a thumb aiming for Pause rarely hits Reset */
+  right: calc(max(32px, env(safe-area-inset-right)) + 80px);
 }
 
 #touch .reset {
@@ -369,4 +383,17 @@ body {
   border-radius: 6px;
   padding: 8px 10px;
   min-height: 36px;
+}
+
+/* Short landscape screens (phones): keep the stats readable but smaller, so they hide less of the road. */
+@media (max-height: 450px) {
+  #perf {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  #perf button {
+    padding: 4px 7px;
+    min-height: 26px;
+  }
 }

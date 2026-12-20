@@ -29,7 +29,7 @@ export class SmokePool {
     const i = this.head;
     this.head = (this.head + 1) % this.max;
     this.x[i] = x;
-    this.y[i] = 0.25;
+    this.y[i] = 0.75; // billboards are up to about 1.5 m wide, so they start high enough not to be cut off by the ground
     this.z[i] = z;
     this.vx[i] = vx;
     this.vz[i] = vz;
@@ -48,7 +48,7 @@ export class SmokePool {
       }
       this.x[i] += this.vx[i] * dt;
       this.z[i] += this.vz[i] * dt;
-      this.y[i] += 0.7 * dt;
+      this.y[i] += 0.5 * dt;
     }
   }
 
@@ -111,6 +111,20 @@ export class SkidBuffer {
     this.head = 0;
     this.version++;
   }
+}
+
+/**
+ * Triangle indices for the skid quads. Each quad's corners are p0+n, p0-n, p1-n, p1+n (see addSegment);
+ * with that layout this order makes both triangles face up (+y), so they are visible from above
+ * and are not removed by back-face culling.
+ */
+export function skidIndices(quads: number): Uint16Array {
+  const index = new Uint16Array(quads * 6);
+  for (let q = 0; q < quads; q++) {
+    const v = q * 4;
+    index.set([v, v + 2, v + 1, v, v + 3, v + 2], q * 6);
+  }
+  return index;
 }
 
 export interface EffectsConfig {
