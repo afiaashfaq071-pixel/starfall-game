@@ -34,3 +34,5 @@ Key `H` or the Stats button hides the overlay.
 M2.1 Driving core: `src/game/` holds the pure vehicle model (`vehicle.ts`), tuning values (`params.ts`), the 200 m arena rules (`arena.ts`) and the fixed-step game logic (`game.ts`). Keyboard: W/Up, S/Down, A/D or arrows, Space handbrake, R reset, Esc pause. `?tune=1` shows a tuning panel with copyable JSON.
 
 Run the physics tests with `npm test` (no extra dependencies; compiles with tsc, runs with Node).
+
+M2.2 Camera, HUD, drift score: `camera-rig.ts` (chase camera maths), `drift-score.ts` (combo state machine), `ui/hud.ts` (DOM HUD at 10 Hz). The best score is saved in the browser's localStorage under `driftx.best`.

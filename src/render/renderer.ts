@@ -1,5 +1,6 @@
 import { AmbientLight, Color, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
+import { CameraRig } from '../game/camera-rig';
 import type { VehicleState } from '../game/vehicle';
 import { CarView } from './car-view';
 import { buildArena } from './scene-arena';
@@ -15,12 +16,13 @@ export interface GlInfo {
   webgl2: boolean;
 }
 
-/** Draws the arena, the placeholder car and a rigid follow camera (the real chase camera is M2.2). */
+/** Draws the arena, the placeholder car and the chase camera. */
 export class RenderView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.1, 400);
   private readonly car = new CarView();
+  private readonly rig = new CameraRig();
   private readonly observer: ResizeObserver;
 
   constructor(
@@ -80,8 +82,13 @@ export class RenderView {
     };
   }
 
+  /** Put the camera straight behind the car with no smoothing, for example after a reset. */
+  snapCamera(state: VehicleState): void {
+    this.rig.snap(state.x, state.z, state.psi);
+  }
+
   /** Draw the car interpolated between the previous and current physics states. */
-  draw(prev: VehicleState, cur: VehicleState, alpha: number): void {
+  draw(prev: VehicleState, cur: VehicleState, alpha: number, frameMs: number): void {
     const x = prev.x + (cur.x - prev.x) * alpha;
     const z = prev.z + (cur.z - prev.z) * alpha;
     let dpsi = cur.psi - prev.psi;
@@ -91,11 +98,14 @@ export class RenderView {
     const delta = prev.delta + (cur.delta - prev.delta) * alpha;
     this.car.set(x, z, psi, delta);
 
-    // Rigid follow camera: behind and above the car along its heading.
-    const fx = Math.sin(psi);
-    const fz = Math.cos(psi);
-    this.camera.position.set(x - fx * 7, 2.8, z - fz * 7);
-    this.camera.lookAt(x + fx * 4, 1, z + fz * 4);
+    const rig = this.rig;
+    rig.update(frameMs / 1000, x, z, psi, cur.u, cur.w);
+    this.camera.position.set(rig.x, rig.y, rig.z);
+    this.camera.lookAt(rig.lookX, rig.lookY, rig.lookZ);
+    if (Math.abs(this.camera.fov - rig.fov) > 0.05) {
+      this.camera.fov = rig.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

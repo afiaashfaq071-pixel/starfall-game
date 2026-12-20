@@ -11,6 +11,7 @@ import { PerfOverlay } from './ui/overlay';
 import { toggleFullscreen } from './ui/fullscreen';
 import { Game } from './game/game';
 import { TuningPanel } from './ui/tuning-panel';
+import { Hud } from './ui/hud';
 
 const PHYSICS_HZ = 60;
 
@@ -23,6 +24,25 @@ function showBanner(message: string): void {
 }
 function hideBanner(): void {
   banner.hidden = true;
+}
+
+const BEST_KEY = 'driftx.best';
+
+function loadBest(): number {
+  try {
+    const v = Number(window.localStorage.getItem(BEST_KEY));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0; // storage can be blocked; the game still works without it
+  }
+}
+
+function saveBest(v: number): void {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(Math.round(v)));
+  } catch {
+    /* ignore */
+  }
 }
 
 function heapMB(): number | null {
@@ -58,7 +78,10 @@ function start(): void {
 
   const stats = new PerfStats(50, heapMB);
 
-  const game = new Game();
+  const game = new Game(loadBest());
+  const hud = new Hud();
+  let savedBest = game.score.best;
+  let seenResets = game.resetCount;
   if (new URLSearchParams(window.location.search).get('tune') === '1') new TuningPanel(game.params);
 
   const stepper = new FixedStepper({ fixedDt: 1 / PHYSICS_HZ, maxSteps: 5, maxFrameDt: 0.25 });
@@ -112,6 +135,10 @@ function start(): void {
       update(dt) {
         const wasPaused = game.paused;
         game.update(dt, input.poll());
+        if (game.score.best > savedBest && game.score.state === 'banked') {
+          savedBest = game.score.best;
+          saveBest(savedBest);
+        }
         if (game.paused !== wasPaused) {
           if (game.paused) showBanner('Paused. Press Esc to resume.');
           else hideBanner();
@@ -119,7 +146,12 @@ function start(): void {
       },
       render(alpha, frameMs, steps, dropped) {
         const t0 = performance.now();
-        view.draw(game.prev, game.state, alpha);
+        if (game.resetCount !== seenResets) {
+          seenResets = game.resetCount;
+          view.snapCamera(game.state);
+        }
+        view.draw(game.prev, game.state, alpha, frameMs);
+        hud.update(t0, game);
         const t1 = performance.now();
         stats.record(t1, frameMs, t1 - t0);
         overlay.update(t1, { steps, dropped });

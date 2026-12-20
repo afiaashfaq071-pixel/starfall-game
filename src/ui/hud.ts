@@ -1,0 +1,68 @@
+import type { Game } from '../game/game';
+
+const STATE_TEXT: Record<string, string> = {
+  idle: '',
+  qualifying: 'Drift!',
+  active: 'Drifting',
+  grace: 'Keep it going...',
+  banked: 'Banked',
+  failed: 'Chain lost',
+};
+
+function el(cls: string, parent: HTMLElement): HTMLElement {
+  const e = document.createElement('div');
+  e.className = cls;
+  parent.append(e);
+  return e;
+}
+
+/** Lightweight DOM HUD. It updates at 10 Hz and writes text only when it changed. */
+export class Hud {
+  private readonly root = document.createElement('div');
+  private readonly total: HTMLElement;
+  private readonly chain: HTMLElement;
+  private readonly status: HTMLElement;
+  private readonly best: HTMLElement;
+  private readonly speed: HTMLElement;
+  private readonly angle: HTMLElement;
+  private readonly hint: HTMLElement;
+  private last = 0;
+  private readonly cache = new Map<HTMLElement, string>();
+
+  constructor() {
+    this.root.id = 'hud';
+    const top = el('top', this.root);
+    this.total = el('total', top);
+    this.chain = el('chain', top);
+    this.status = el('status', top);
+    this.best = el('best', top);
+    const bottom = el('bottom', this.root);
+    this.speed = el('speed', bottom);
+    this.angle = el('angle', bottom);
+    this.hint = el('hint', this.root);
+    this.hint.textContent = 'W/S throttle and brake   A/D steer   Space handbrake   R reset   Esc pause';
+    document.body.append(this.root);
+    setTimeout(() => this.hint.classList.add('fade'), 9000);
+  }
+
+  private set(e: HTMLElement, text: string): void {
+    if (this.cache.get(e) === text) return;
+    this.cache.set(e, text);
+    e.textContent = text;
+  }
+
+  update(nowMs: number, game: Game): void {
+    if (nowMs - this.last < 100) return;
+    this.last = nowMs;
+    const s = game.state;
+    const sc = game.score;
+    this.set(this.total, String(Math.round(sc.total)));
+    const live = sc.state === 'active' || sc.state === 'grace';
+    this.set(this.chain, live ? `+${Math.round(sc.chain)}  x${sc.multiplier}` : sc.state === 'banked' || sc.state === 'failed' ? `${sc.state === 'banked' ? '+' : ''}${Math.round(sc.lastResult)}` : '');
+    this.set(this.status, game.paused ? 'Paused' : STATE_TEXT[sc.state] ?? '');
+    this.set(this.best, `Best ${Math.round(sc.best)}`);
+    this.set(this.speed, `${Math.round(Math.hypot(s.u, s.w) * 3.6)}`);
+    this.set(this.angle, `${Math.round(Math.abs((s.beta * 180) / Math.PI))}\u00b0`);
+    this.root.dataset.state = sc.state;
+  }
+}
