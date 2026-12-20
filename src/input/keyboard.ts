@@ -5,12 +5,20 @@ const RIGHT = ['ArrowRight', 'KeyD'];
 const THROTTLE = ['ArrowUp', 'KeyW'];
 const BRAKE = ['ArrowDown', 'KeyS'];
 const HANDBRAKE = ['Space'];
+const RESET = 'KeyR';
+const PAUSE = 'Escape';
 const HANDLED = new Set([...LEFT, ...RIGHT, ...THROTTLE, ...BRAKE, ...HANDBRAKE]);
 
 export class KeyboardSource implements InputSource {
   private readonly down = new Set<string>();
+  private resetQueued = false;
+  private pauseQueued = false;
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (!e.repeat) {
+      if (e.code === RESET) this.resetQueued = true;
+      else if (e.code === PAUSE) this.pauseQueued = true;
+    }
     if (!HANDLED.has(e.code)) return;
     e.preventDefault();
     this.down.add(e.code);
@@ -42,10 +50,16 @@ export class KeyboardSource implements InputSource {
     if (this.any(THROTTLE)) state.throttle = 1;
     if (this.any(BRAKE)) state.brake = 1;
     if (this.any(HANDBRAKE)) state.handbrake = true;
+    if (this.resetQueued) state.resetPressed = true;
+    if (this.pauseQueued) state.pausePressed = true;
+    this.resetQueued = false;
+    this.pauseQueued = false;
   }
 
   reset(): void {
     this.down.clear();
+    this.resetQueued = false;
+    this.pauseQueued = false;
   }
 
   dispose(): void {

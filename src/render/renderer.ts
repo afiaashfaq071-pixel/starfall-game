@@ -1,16 +1,8 @@
-import {
-  AmbientLight,
-  BoxGeometry,
-  Color,
-  DirectionalLight,
-  GridHelper,
-  Mesh,
-  MeshLambertMaterial,
-  PerspectiveCamera,
-  Scene,
-  WebGLRenderer,
-} from 'three';
+import { AmbientLight, Color, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
+import type { VehicleState } from '../game/vehicle';
+import { CarView } from './car-view';
+import { buildArena } from './scene-arena';
 
 export interface RenderEvents {
   onContextLost(): void;
@@ -23,12 +15,12 @@ export interface GlInfo {
   webgl2: boolean;
 }
 
-/** Phase 1 placeholder scene: a grey box on a grid. It proves the loop, not the game. */
+/** Draws the arena, the placeholder car and a rigid follow camera (the real chase camera is M2.2). */
 export class RenderView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(55, 16 / 9, 0.1, 100);
-  private readonly box: Mesh;
+  private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.1, 400);
+  private readonly car = new CarView();
   private readonly observer: ResizeObserver;
 
   constructor(
@@ -45,14 +37,10 @@ export class RenderView {
     const sun = new DirectionalLight(0xffffff, 1.2);
     sun.position.set(4, 8, 5);
     this.scene.add(sun);
-    this.scene.add(new GridHelper(40, 40, 0x3a4048, 0x242830));
-
-    this.box = new Mesh(new BoxGeometry(2, 1, 4), new MeshLambertMaterial({ color: 0x9aa0a6 }));
-    this.box.position.y = 0.5;
-    this.scene.add(this.box);
-
-    this.camera.position.set(0, 5, 9);
-    this.camera.lookAt(0, 0.5, 0);
+    buildArena(this.scene);
+    this.scene.add(this.car.group);
+    this.camera.position.set(0, 3, -7);
+    this.camera.lookAt(0, 1, 4);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('webglcontextlost', (e) => {
@@ -92,9 +80,22 @@ export class RenderView {
     };
   }
 
-  /** Set the box heading from interpolated physics state, then draw. */
-  draw(angle: number): void {
-    this.box.rotation.y = angle;
+  /** Draw the car interpolated between the previous and current physics states. */
+  draw(prev: VehicleState, cur: VehicleState, alpha: number): void {
+    const x = prev.x + (cur.x - prev.x) * alpha;
+    const z = prev.z + (cur.z - prev.z) * alpha;
+    let dpsi = cur.psi - prev.psi;
+    if (dpsi > Math.PI) dpsi -= 2 * Math.PI;
+    else if (dpsi < -Math.PI) dpsi += 2 * Math.PI;
+    const psi = prev.psi + dpsi * alpha;
+    const delta = prev.delta + (cur.delta - prev.delta) * alpha;
+    this.car.set(x, z, psi, delta);
+
+    // Rigid follow camera: behind and above the car along its heading.
+    const fx = Math.sin(psi);
+    const fz = Math.cos(psi);
+    this.camera.position.set(x - fx * 7, 2.8, z - fz * 7);
+    this.camera.lookAt(x + fx * 4, 1, z + fz * 4);
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -28,3 +28,9 @@ Key `H` or the Stats button hides the overlay.
 
 - `vercel.json` sets the Vite build (`npm run build`, output `dist`) for the Vercel deployment.
 - Dependency versions are ranges with no lockfile yet (it could not be generated offline). Run `npm install` once and commit `package-lock.json` in the next step.
+
+## Phase 2 (in progress, work happens directly on main)
+
+M2.1 Driving core: `src/game/` holds the pure vehicle model (`vehicle.ts`), tuning values (`params.ts`), the 200 m arena rules (`arena.ts`) and the fixed-step game logic (`game.ts`). Keyboard: W/Up, S/Down, A/D or arrows, Space handbrake, R reset, Esc pause. `?tune=1` shows a tuning panel with copyable JSON.
+
+Run the physics tests with `npm test` (no extra dependencies; compiles with tsc, runs with Node).

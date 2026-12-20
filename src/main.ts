@@ -9,6 +9,8 @@ import { resolveTier } from './quality';
 import { RenderView } from './render/renderer';
 import { PerfOverlay } from './ui/overlay';
 import { toggleFullscreen } from './ui/fullscreen';
+import { Game } from './game/game';
+import { TuningPanel } from './ui/tuning-panel';
 
 const PHYSICS_HZ = 60;
 
@@ -56,10 +58,8 @@ function start(): void {
 
   const stats = new PerfStats(50, heapMB);
 
-  // Placeholder physics: a heading that turns at a fixed rate. Real drift physics is Phase 2.
-  let prevAngle = 0;
-  let angle = 0;
-  const TURN_RATE = 1; // radians per second
+  const game = new Game();
+  if (new URLSearchParams(window.location.search).get('tune') === '1') new TuningPanel(game.params);
 
   const stepper = new FixedStepper({ fixedDt: 1 / PHYSICS_HZ, maxSteps: 5, maxFrameDt: 0.25 });
 
@@ -98,17 +98,28 @@ function start(): void {
     },
     input.state,
   );
+  overlay.setExtra(() => {
+    const c = game.state;
+    const kmh = Math.hypot(c.u, c.w) * 3.6;
+    return [
+      `Car ${kmh.toFixed(0)} km/h  slip ${((c.beta * 180) / Math.PI).toFixed(0)} deg  yaw ${c.r.toFixed(2)}`,
+      `u ${c.u.toFixed(1)}  w ${c.w.toFixed(1)}  pos ${c.x.toFixed(0)},${c.z.toFixed(0)}${game.paused ? '  PAUSED' : ''}`,
+    ];
+  });
 
   loop = new GameLoop(
     {
       update(dt) {
-        input.poll();
-        prevAngle = angle;
-        angle += TURN_RATE * dt;
+        const wasPaused = game.paused;
+        game.update(dt, input.poll());
+        if (game.paused !== wasPaused) {
+          if (game.paused) showBanner('Paused. Press Esc to resume.');
+          else hideBanner();
+        }
       },
       render(alpha, frameMs, steps, dropped) {
         const t0 = performance.now();
-        view.draw(prevAngle + (angle - prevAngle) * alpha);
+        view.draw(game.prev, game.state, alpha);
         const t1 = performance.now();
         stats.record(t1, frameMs, t1 - t0);
         overlay.update(t1, { steps, dropped });

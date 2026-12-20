@@ -7,6 +7,9 @@ export interface InputState {
   /** 0 to 1. */
   brake: number;
   handbrake: boolean;
+  /** One-shot: true for the single physics step after the key or button was pressed. */
+  resetPressed: boolean;
+  pausePressed: boolean;
 }
 
 /**

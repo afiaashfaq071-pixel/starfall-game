@@ -29,6 +29,7 @@ export class PerfOverlay {
   private readonly fsBtn = document.createElement('button');
   private lastUpdate = 0;
   private statusNote = '';
+  private extra: (() => string[]) | null = null;
 
   constructor(
     private readonly stats: PerfStats,
@@ -64,6 +65,11 @@ export class PerfOverlay {
     b.textContent = label;
     b.addEventListener('click', onClick);
     return b;
+  }
+
+  /** Extra lines shown under the performance text (for example the car state). */
+  setExtra(fn: () => string[]): void {
+    this.extra = fn;
   }
 
   toggle(): void {
@@ -104,7 +110,7 @@ export class PerfOverlay {
     const cap = this.info.cap > 0 ? String(this.info.cap) : 'off';
     const i = this.input;
     const lines = [
-      `DRIFT X  Phase 1  tier ${this.info.tier.toUpperCase()}`,
+      `DRIFT X  M2.1  tier ${this.info.tier.toUpperCase()}`,
       `FPS ${r.fps.toFixed(1)} (cap ${cap})  run avg ${this.stats.runAvgFps.toFixed(1)}`,
       `Frame ms avg ${r.avgMs.toFixed(1)}  p95 ${r.p95Ms.toFixed(1)}  max ${r.maxMs.toFixed(1)}`,
       `Spikes >${this.stats.spikeMs} ms: ${this.stats.spikes}  worst ${this.stats.worstMs.toFixed(0)} ms`,
@@ -113,6 +119,7 @@ export class PerfOverlay {
       `Input S ${i.steer.toFixed(0)} T ${i.throttle.toFixed(0)} B ${i.brake.toFixed(0)} HB ${i.handbrake ? 1 : 0}`,
       `Load ${this.info.loadMs.toFixed(0)} ms  run ${fmtTime(this.stats.elapsedMs)}`,
     ];
+    if (this.extra) lines.push(...this.extra());
     if (this.stats.logTruncated) lines.push('Log full: older frames kept, new ones not logged');
     if (this.statusNote) lines.push(this.statusNote);
     this.text.textContent = lines.join('\n');
