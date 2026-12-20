@@ -1,6 +1,8 @@
 import { AmbientLight, Color, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
 import { CameraRig } from '../game/camera-rig';
+import type { Effects } from '../game/effects';
+import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
 import { CarView } from './car-view';
 import { buildArena } from './scene-arena';
@@ -23,6 +25,7 @@ export class RenderView {
   private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.1, 400);
   private readonly car = new CarView();
   private readonly rig = new CameraRig();
+  private fxView: EffectsView | null = null;
   private readonly observer: ResizeObserver;
 
   constructor(
@@ -82,6 +85,11 @@ export class RenderView {
     };
   }
 
+  /** Attach smoke and skid-mark drawing. Call once. */
+  attachEffects(fx: Effects): void {
+    this.fxView = new EffectsView(this.scene, fx);
+  }
+
   /** Put the camera straight behind the car with no smoothing, for example after a reset. */
   snapCamera(state: VehicleState): void {
     this.rig.snap(state.x, state.z, state.psi);
@@ -106,6 +114,7 @@ export class RenderView {
       this.camera.fov = rig.fov;
       this.camera.updateProjectionMatrix();
     }
+    this.fxView?.update(this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 }

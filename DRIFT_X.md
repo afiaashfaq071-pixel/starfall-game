@@ -38,3 +38,5 @@ Run the physics tests with `npm test` (no extra dependencies; compiles with tsc,
 M2.2 Camera, HUD, drift score: `camera-rig.ts` (chase camera maths), `drift-score.ts` (combo state machine), `ui/hud.ts` (DOM HUD at 10 Hz). The best score is saved in the browser's localStorage under `driftx.best`.
 
 M2.3 Touch controls: `input/touch-tracker.ts` (pure multi-pointer logic), `input/touch.ts` (Pointer Events source), `ui/touch-controls.ts` (landscape buttons, shown on touch devices or with `?touch=1`). `?touchtest=1` runs the four-finger test patterns A to F (20 trials each) and the 5-minute interference session G, and exports a CSV.
+
+M2.4 Smoke and skid marks: `game/effects.ts` (fixed pools: 40 smoke particles, 600 skid quads on Low, nothing allocated after start) and `render/effects-view.ts` (two draw calls). `?fx=0` turns effects off so their cost on a device can be compared on versus off. The skid buffer is re-uploaded whole only when it changed (about 29 KB), not in partial ranges.

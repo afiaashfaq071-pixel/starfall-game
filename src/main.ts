@@ -82,6 +82,9 @@ function start(): void {
   const stats = new PerfStats(50, heapMB);
 
   const game = new Game(loadBest());
+  const fxOn = new URLSearchParams(window.location.search).get('fx') !== '0';
+  game.effects.enabled = fxOn;
+  view.attachEffects(game.effects);
   const hud = new Hud();
   let savedBest = game.score.best;
   let seenResets = game.resetCount;
@@ -120,6 +123,7 @@ function start(): void {
         device_memory_gb: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 'n/a',
         cpu_threads: navigator.hardwareConcurrency ?? 'n/a',
         fullscreen: document.fullscreenElement ? 'yes' : 'no',
+        effects: fxOn ? 'on' : 'off',
       }),
     },
     input.state,

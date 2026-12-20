@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsc -p tests/tsconfig.json && node -e \"require('fs').writeFileSync('.test-out/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node .test-out/tests/vehicle.test.js && node .test-out/tests/camera-score.test.js && node .test-out/tests/touch.test.js"
+    "test": "tsc -p tests/tsconfig.json && node -e \"require('fs').writeFileSync('.test-out/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node .test-out/tests/vehicle.test.js && node .test-out/tests/camera-score.test.js && node .test-out/tests/touch.test.js && node .test-out/tests/effects.test.js"
   },
   "dependencies": {
     "three": "^0.170.0"

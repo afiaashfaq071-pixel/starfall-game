@@ -1,5 +1,6 @@
 import { collideWalls } from './arena';
 import { DriftScorer } from './drift-score';
+import { Effects } from './effects';
 import { DEFAULT_PARAMS, type VehicleParams } from './params';
 import { copyState, createState, resetState, stepVehicle, type VehicleInput, type VehicleState } from './vehicle';
 
@@ -15,6 +16,7 @@ export class Game {
   /** State one step ago, for interpolating drawing between physics steps. */
   readonly prev: VehicleState = createState();
   readonly score: DriftScorer;
+  readonly effects = new Effects();
   paused = false;
   wallHits = 0;
   /** Increments on every reset so views can snap their camera. */
@@ -30,6 +32,7 @@ export class Game {
       resetState(this.state);
       copyState(this.state, this.prev);
       this.score.reset();
+      this.effects.clear();
       this.resetCount++;
       return;
     }
@@ -40,6 +43,7 @@ export class Game {
     if (hit) this.wallHits++;
     const c = this.state;
     this.score.update(dt, c.u, c.beta, c.r, hit);
+    this.effects.update(dt, c, this.params, input.handbrake);
   }
 
   resetParams(): void {
