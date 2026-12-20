@@ -4,7 +4,6 @@ import { FixedStepper } from './core/stepper';
 import { PerfStats } from './core/stats';
 import { InputManager } from './input/manager';
 import { KeyboardSource } from './input/keyboard';
-import { TouchSource } from './input/touch';
 import { resolveTier } from './quality';
 import { RenderView } from './render/renderer';
 import { PerfOverlay } from './ui/overlay';
@@ -12,6 +11,8 @@ import { toggleFullscreen } from './ui/fullscreen';
 import { Game } from './game/game';
 import { TuningPanel } from './ui/tuning-panel';
 import { Hud } from './ui/hud';
+import { TouchControls, wantsTouchControls } from './ui/touch-controls';
+import { TouchTestPanel } from './ui/touch-test';
 
 const PHYSICS_HZ = 60;
 
@@ -74,7 +75,9 @@ function start(): void {
 
   const input = new InputManager();
   input.add(new KeyboardSource());
-  input.add(new TouchSource(stage)); // wired in Phase 2
+  const touch = wantsTouchControls(window.location.search) ? new TouchControls() : null;
+  if (touch) input.add(touch.source);
+  if (touch && new URLSearchParams(window.location.search).get('touchtest') === '1') new TouchTestPanel(touch.source);
 
   const stats = new PerfStats(50, heapMB);
 

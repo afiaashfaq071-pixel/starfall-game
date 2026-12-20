@@ -36,3 +36,5 @@ M2.1 Driving core: `src/game/` holds the pure vehicle model (`vehicle.ts`), tuni
 Run the physics tests with `npm test` (no extra dependencies; compiles with tsc, runs with Node).
 
 M2.2 Camera, HUD, drift score: `camera-rig.ts` (chase camera maths), `drift-score.ts` (combo state machine), `ui/hud.ts` (DOM HUD at 10 Hz). The best score is saved in the browser's localStorage under `driftx.best`.
+
+M2.3 Touch controls: `input/touch-tracker.ts` (pure multi-pointer logic), `input/touch.ts` (Pointer Events source), `ui/touch-controls.ts` (landscape buttons, shown on touch devices or with `?touch=1`). `?touchtest=1` runs the four-finger test patterns A to F (20 trials each) and the 5-minute interference session G, and exports a CSV.

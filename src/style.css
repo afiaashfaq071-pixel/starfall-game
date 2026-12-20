@@ -247,3 +247,126 @@ body {
     display: none;
   }
 }
+
+#touch {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#touch .tbtn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-align: center;
+  white-space: pre;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 18px;
+  pointer-events: none; /* the layer does the hit-testing, by rectangle */
+  font-size: 18px;
+  /* 32 px keeps buttons clear of Android edge-swipe gestures */
+  --edge: max(32px, env(safe-area-inset-left));
+}
+
+#touch .tbtn.down {
+  background: rgba(255, 255, 255, 0.38);
+  border-color: #fff;
+}
+
+#touch .steer {
+  bottom: 32px;
+  width: 96px;
+  height: 96px;
+  font-size: 34px;
+}
+
+#touch .steer.left {
+  left: var(--edge);
+}
+
+#touch .steer.right {
+  left: calc(var(--edge) + 112px);
+}
+
+#touch .accel {
+  bottom: 32px;
+  right: max(32px, env(safe-area-inset-right));
+  width: 120px;
+  height: 120px;
+  border-radius: 60px;
+  font-size: 22px;
+}
+
+#touch .brake {
+  bottom: 32px;
+  right: calc(max(32px, env(safe-area-inset-right)) + 136px);
+  width: 96px;
+  height: 96px;
+  font-size: 15px;
+}
+
+#touch .handbrake {
+  bottom: 164px;
+  right: max(32px, env(safe-area-inset-right));
+  width: 96px;
+  height: 80px;
+  font-size: 13px;
+}
+
+#touch .small {
+  top: 32px;
+  width: 52px;
+  height: 52px;
+  font-size: 24px;
+  border-radius: 26px;
+}
+
+#touch .pause {
+  right: calc(max(32px, env(safe-area-inset-right)) + 64px);
+}
+
+#touch .reset {
+  right: max(32px, env(safe-area-inset-right));
+}
+
+#touchtest {
+  position: fixed;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  z-index: 11;
+  max-width: min(520px, 60vw);
+  font: 11px/1.35 ui-monospace, 'SF Mono', Consolas, monospace;
+  background: rgba(0, 0, 0, 0.78);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+#touchtest pre {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+}
+
+#touchtest .row {
+  display: flex;
+  gap: 6px;
+}
+
+#touchtest button {
+  font: inherit;
+  color: #e8eaed;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-height: 36px;
+}
