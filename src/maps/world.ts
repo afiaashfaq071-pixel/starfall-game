@@ -42,11 +42,28 @@ export interface CollisionWorld {
   resolveVehicle(s: VehicleState): boolean;
 }
 
+export interface EnvironmentStats {
+  weather: 'none' | 'rain' | 'snow';
+  particles: number;
+  clouds: number;
+  ridgeLayers: number;
+  skyGradient: boolean;
+}
+
+/** Per-frame animation of a map's sky, clouds and weather. Created and owned by the map. */
+export interface MapEnvironmentRuntime {
+  /** Move the sky with the camera and advance weather. Must not allocate. */
+  update(dtSec: number, camX: number, camY: number, camZ: number): void;
+  describe(): EnvironmentStats;
+}
+
 /** What a loaded map gives the game. */
 export interface MapWorld {
   spawn: SpawnPoint;
   ground: GroundQuery;
   collision: CollisionWorld;
+  /** Present only when the map has a gradient sky, ridges, clouds or precipitation. */
+  environment?: MapEnvironmentRuntime;
 }
 
 export function newGroundSample(): GroundSample {

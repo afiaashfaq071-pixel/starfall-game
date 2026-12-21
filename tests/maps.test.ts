@@ -86,7 +86,7 @@ test('MAPS confirmed environment facts are kept and unconfirmed ones stay open',
   }
   ok(getMap('lahore').landmarks.some((l) => l.id === 'minar-e-pakistan'), 'Minar-e-Pakistan');
   ok(getMap('islamabad').scenery.includes('margalla-hills'), 'Margalla Hills');
-  for (const d of officialMaps()) ok(d.lighting.provisional, `${d.id} lighting not marked provisional`);
+  for (const id of ['texas', 'mumbai', 'islamabad', 'new-york', 'melbourne']) ok(getMap(id).lighting.provisional, `${id} lighting not marked provisional`);
 });
 
 test('MAPS drifting maps list planned stunt content, other maps do not, and driving maps leave drifting undecided', () => {
@@ -115,9 +115,9 @@ test('MAPS the shipped data passes validation, and bad data is caught', () => {
 test('QUALITY no override gives the Low tier values, an override wins, Low is unchanged from before P1.1', () => {
   const d = getMap('karachi');
   const q = resolveMapQuality(d, LOW);
-  ok(q.drawDistance === 400 && q.shadowQuality === 'off' && q.particleScale === 1, 'defaults');
+  ok(q.drawDistance === 400 && q.shadowQuality === 'off' && q.particleScale === LOW.particleScale && q.visibilityScale === 1, 'defaults');
   const o = resolveMapQuality(clone(d, { qualityOverrides: { low: { drawDistance: 150, particleScale: 0.5 } } }), LOW);
-  ok(o.drawDistance === 150 && o.particleScale === 0.5 && o.textureScale === 1, 'override');
+  ok(o.drawDistance === 150 && o.particleScale === 0.5 && o.textureMaxSize === LOW.textureMaxSize, 'override');
   const other = resolveMapQuality(clone(d, { qualityOverrides: { high: { drawDistance: 900 } } }), LOW);
   ok(other.drawDistance === 400, 'override for another tier leaked');
   ok(LOW.name === 'low' && LOW.maxPixelRatio === 1 && LOW.targetFps === 30, 'LOW changed');

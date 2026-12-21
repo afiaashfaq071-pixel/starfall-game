@@ -45,6 +45,8 @@ export class MapLoadCancelledError extends Error {
 export interface RuntimeHooks {
   /** Called after the previous map is gone and before content is built, so the environment is ready. */
   onEnvironment?(def: MapDefinition, quality: EffectiveQuality): void;
+  /** Called first thing in unload(), before the map's objects are removed and disposed. */
+  onUnload?(): void;
 }
 
 /**
@@ -66,7 +68,7 @@ export class MapRuntime {
   constructor(
     private readonly host: SceneHost,
     private readonly loadContent: ContentLoader,
-    private readonly tier: QualityTier,
+    private tier: QualityTier,
     private readonly hooks: RuntimeHooks = {},
   ) {}
 
@@ -78,6 +80,19 @@ export class MapRuntime {
   }
   get lastError(): unknown {
     return this._error;
+  }
+
+  /** Change the quality used by the next load. Call reload() to rebuild the current map with it. */
+  setTier(tier: QualityTier): void {
+    this.tier = tier;
+  }
+
+  /** Unload and load the current map again, for example after a quality change. Rejects if no map is loaded. */
+  reload(): Promise<LoadedMap> {
+    const id = this._current?.def.id;
+    if (!id) return Promise.reject(new Error('No map is loaded'));
+    this.unload();
+    return this.load(id);
   }
 
   /**
@@ -107,6 +122,7 @@ export class MapRuntime {
   unload(): DisposeReport | null {
     this.seq++;
     this.pending = null;
+    this.hooks.onUnload?.();
     const cur = this._current;
     this._current = null;
     this._state = 'idle';

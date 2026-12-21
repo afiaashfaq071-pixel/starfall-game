@@ -3,9 +3,10 @@ import type { MapDefinition } from './types';
 
 export interface EffectiveQuality {
   drawDistance: number;
+  visibilityScale: number;
   shadowQuality: ShadowQuality;
   particleScale: number;
-  textureScale: number;
+  textureMaxSize: number;
   environmentEffects: EnvironmentEffects;
 }
 
@@ -14,9 +15,10 @@ export function resolveMapQuality(def: MapDefinition, tier: QualityTier): Effect
   const o = def.qualityOverrides[tier.name] ?? {};
   return {
     drawDistance: o.drawDistance ?? tier.drawDistance,
+    visibilityScale: o.visibilityScale ?? tier.visibilityScale,
     shadowQuality: o.shadowQuality ?? tier.shadowQuality,
     particleScale: o.particleScale ?? tier.particleScale,
-    textureScale: o.textureScale ?? tier.textureScale,
+    textureMaxSize: o.textureMaxSize ?? tier.textureMaxSize,
     environmentEffects: o.environmentEffects ?? tier.environmentEffects,
   };
 }

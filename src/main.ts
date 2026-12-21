@@ -4,7 +4,7 @@ import { FixedStepper } from './core/stepper';
 import { PerfStats } from './core/stats';
 import { InputManager } from './input/manager';
 import { KeyboardSource } from './input/keyboard';
-import { resolveTier } from './quality';
+import { TIERS, isTierName, resolveTier, withTargetFps } from './quality';
 import { RenderView } from './render/renderer';
 import { PerfOverlay } from './ui/overlay';
 import { toggleFullscreen } from './ui/fullscreen';
@@ -38,7 +38,8 @@ function heapMB(): number | null {
 }
 
 function start(): void {
-  const tier = resolveTier(window.location.search);
+  let tier = resolveTier(window.location.search);
+  let mapReady = false; // the loop must not run before the first map is in place
 
   let view: RenderView;
   let loop: GameLoop;
@@ -50,7 +51,7 @@ function start(): void {
       },
       onContextRestored: () => {
         hideBanner();
-        loop.start();
+        if (mapReady) loop.start();
       },
     });
   } catch {
@@ -60,6 +61,7 @@ function start(): void {
 
   const runtime = new MapRuntime(view.sceneHost, loadContent, tier, {
     onEnvironment: (def, quality) => view.applyEnvironment(def, quality),
+    onUnload: () => view.setMapEnvironment(null),
   });
   const requestedMap = new URLSearchParams(window.location.search).get('map');
   const mapId = requestedMap && findMap(requestedMap) ? requestedMap : 'test-arena';
@@ -95,7 +97,7 @@ function start(): void {
   const overlay = new PerfOverlay(
     stats,
     {
-      tier: tier.name,
+      tier: () => tier.name,
       cap: tier.targetFps,
       physicsHz: PHYSICS_HZ,
       loadMs,
@@ -103,6 +105,8 @@ function start(): void {
       meta: () => ({
         exported_at: new Date().toISOString(),
         tier: tier.name,
+        quality_drawDistance: view.currentSettings()?.cameraFar ?? 'n/a',
+        quality_shadows: view.currentSettings()?.shadowsEnabled ? `on ${view.currentSettings()?.shadowMapSize}` : 'off',
         render_cap_fps: tier.targetFps,
         physics_hz: PHYSICS_HZ,
         load_ms: Math.round(loadMs),
@@ -130,6 +134,7 @@ function start(): void {
     const mem = view.renderer.info.memory;
     const cur = runtime.current;
     return [
+      `Env ${cur?.world.environment ? ((d) => `${d.weather} ${d.particles}  clouds ${d.clouds}  ridges ${d.ridgeLayers}`)(cur.world.environment.describe()) : 'none'}  shadows ${view.currentSettings()?.shadowsEnabled ? 'on' : 'off'}`,
       `Map ${cur ? cur.def.id + ' [' + cur.def.buildStatus + ']' : runtime.state}${mapNote}  GPU geo ${mem.geometries} tex ${mem.textures}`,
       `Car ${kmh.toFixed(0)} km/h  slip ${((c.beta * 180) / Math.PI).toFixed(0)} deg  yaw ${c.r.toFixed(2)}`,
       `u ${c.u.toFixed(1)}  w ${c.w.toFixed(1)}  pos ${c.x.toFixed(0)},${c.z.toFixed(0)}${game.paused ? '  PAUSED' : ''}`,
@@ -186,23 +191,40 @@ function start(): void {
   const loseExt = view.renderer.getContext().getExtension('WEBGL_lose_context');
   const loadMap = async (id: string): Promise<string> => {
     const m = await runtime.load(id);
+    view.setMapEnvironment(m.world.environment ?? null);
     game.setWorld(m.world);
     return m.def.id;
+  };
+  /** Switch quality tier at run time and rebuild the current map with it. The car keeps its position. */
+  const setQuality = async (name: string): Promise<string> => {
+    if (!isTierName(name)) throw new Error(`Unknown quality "${name}"`);
+    tier = withTargetFps(TIERS[name], tier.targetFps);
+    view.setTier(tier);
+    runtime.setTier(tier);
+    const m = await runtime.reload();
+    view.setMapEnvironment(m.world.environment ?? null);
+    game.setWorld(m.world, false);
+    return tier.name;
   };
   (window as unknown as { gripline: unknown }).gripline = {
     loseContext: () => loseExt?.loseContext(),
     restoreContext: () => loseExt?.restoreContext(),
     loadMap,
+    setQuality,
     unloadMap: () => runtime.unload(),
     mapInfo: () => {
       const mem = view.renderer.info.memory;
-      return { state: runtime.state, map: runtime.current?.def.id ?? null, loads: runtime.loads, unloads: runtime.unloads, tracked: runtime.current?.resources.count ?? 0, geometries: mem.geometries, textures: mem.textures };
+      const rs = view.currentSettings();
+      return { tier: tier.name, env: runtime.current?.world.environment?.describe() ?? null, settings: rs, pixelRatio: view.bufferSize().dpr, state: runtime.state, map: runtime.current?.def.id ?? null, loads: runtime.loads, unloads: runtime.unloads, tracked: runtime.current?.resources.count ?? 0, geometries: mem.geometries, textures: mem.textures };
     },
   };
 
   // The loop starts once the first map is in place. On failure the player gets a clear message instead of a blank screen.
   loadMap(mapId).then(
-    () => loop.start(),
+    () => {
+      mapReady = true;
+      loop.start();
+    },
     (e: unknown) => showBanner(`Could not load the map: ${e instanceof Error ? e.message : String(e)}`),
   );
 }

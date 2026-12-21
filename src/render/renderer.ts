@@ -1,4 +1,4 @@
-import { AmbientLight, Color, DirectionalLight, Fog, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { AmbientLight, Color, DirectionalLight, Fog, Material, Mesh, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
 import { CameraRig } from '../game/camera-rig';
 import type { Effects } from '../game/effects';
@@ -8,6 +8,8 @@ import { CarView } from './car-view';
 import type { SceneHost } from '../maps/runtime';
 import type { EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
+import type { MapEnvironmentRuntime } from '../maps/world';
+import { renderSettings, type RenderSettings } from './render-settings';
 
 export interface RenderEvents {
   onContextLost(): void;
@@ -30,13 +32,25 @@ export class RenderView {
   private readonly car = new CarView();
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
+  private mapEnv: MapEnvironmentRuntime | null = null;
+  private readonly sunDir = new Vector3(4, 8, 5).normalize();
+  private shadowOn = false;
+  private shadowSize = 0;
+  private shadowSoft = false;
+  private shadowExtent = 40;
+  private settings: RenderSettings | null = null;
+  // Last drawn frame, so a resize (which clears the canvas) can be redrawn at once instead of showing a blank frame.
+  private lastPrev: VehicleState | null = null;
+  private lastCur: VehicleState | null = null;
+  private lastAlpha = 0;
+  private sizeKey = '';
   private readonly observer: ResizeObserver;
   /** ?cam=top: a high overhead view for checking skid marks and arena layout. Debug only. */
   private readonly topView = new URLSearchParams(window.location.search).get('cam') === 'top';
 
   constructor(
     private readonly host: HTMLElement,
-    private readonly tier: QualityTier,
+    private tier: QualityTier,
     events: RenderEvents,
   ) {
     // antialias is off on Low: it costs fill rate and the target is 30 FPS.
@@ -49,6 +63,7 @@ export class RenderView {
     this.scene.fog = new Fog(haze, 70, 200);
     this.scene.add(this.ambient);
     this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
     this.scene.add(this.car.group);
     this.camera.position.set(0, 3, -7);
     this.camera.lookAt(0, 1, 4);
@@ -71,33 +86,93 @@ export class RenderView {
     return this.scene;
   }
 
-  /** Apply a map's sky, fog, lighting and draw distance. Mutates existing objects, so nothing is allocated. */
+  /** Map sky animation and weather for the loaded map, or null when none. Set by the code that loads maps. */
+  setMapEnvironment(env: MapEnvironmentRuntime | null): void {
+    this.mapEnv = env;
+  }
+
+  /** Change the tier used for pixel ratio. Map-level settings are applied again when the map is reloaded. */
+  setTier(tier: QualityTier): void {
+    this.tier = tier;
+    this.resize();
+  }
+
+  /** What was last applied, for the overlay and tests. */
+  currentSettings(): RenderSettings | null {
+    return this.settings;
+  }
+
+  /** Apply a map's sky, fog, lighting, draw distance and shadows. Mutates existing objects, so nothing is allocated per frame. */
   applyEnvironment(def: MapDefinition, quality: EffectiveQuality): void {
     const { sky, lighting } = def;
+    const rs = renderSettings(def, quality);
+    this.settings = rs;
     (this.scene.background as Color).set(sky.skyColor);
     const fog = this.scene.fog as Fog;
     fog.color.set(sky.fogColor);
-    fog.near = sky.fogNear;
-    fog.far = sky.fogFar;
+    fog.near = rs.fogNear;
+    fog.far = rs.fogFar;
     this.ambient.color.set(lighting.ambient.color);
     this.ambient.intensity = lighting.ambient.intensity;
     this.sun.color.set(lighting.sun.color);
     this.sun.intensity = lighting.sun.intensity;
-    this.sun.position.set(...lighting.sun.position);
-    if (this.camera.far !== quality.drawDistance) {
-      this.camera.far = quality.drawDistance;
+    this.sunDir.set(...lighting.sun.position).normalize();
+    if (this.camera.far !== rs.cameraFar || this.camera.near !== rs.cameraNear) {
+      this.camera.far = rs.cameraFar;
+      this.camera.near = rs.cameraNear;
       this.camera.updateProjectionMatrix();
     }
+    this.applyShadows(rs);
+    this.placeSun(0, 0);
+  }
+
+  private applyShadows(rs: RenderSettings): void {
+    const changed = rs.shadowsEnabled !== this.shadowOn || rs.shadowMapSize !== this.shadowSize || rs.shadowSoft !== this.shadowSoft;
+    this.shadowExtent = rs.shadowExtent;
+    const sc = this.sun.shadow.camera;
+    sc.left = -rs.shadowExtent;
+    sc.right = rs.shadowExtent;
+    sc.top = rs.shadowExtent;
+    sc.bottom = -rs.shadowExtent;
+    sc.near = 1;
+    sc.far = 160;
+    sc.updateProjectionMatrix();
+    if (!changed) return;
+    this.shadowOn = rs.shadowsEnabled;
+    this.shadowSize = rs.shadowMapSize;
+    this.shadowSoft = rs.shadowSoft;
+    this.renderer.shadowMap.enabled = rs.shadowsEnabled;
+    this.renderer.shadowMap.type = rs.shadowSoft ? PCFSoftShadowMap : PCFShadowMap;
+    this.sun.castShadow = rs.shadowsEnabled;
+    if (rs.shadowsEnabled) {
+      this.sun.shadow.mapSize.set(rs.shadowMapSize, rs.shadowMapSize);
+      this.sun.shadow.bias = -0.0005;
+      this.sun.shadow.normalBias = 0.03;
+    }
+    // Free the old shadow map so a new one is made at the new size, and recompile materials for the shadow change.
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.scene.traverse((o) => {
+      const m = (o as Mesh).material as Material | Material[] | undefined;
+      if (Array.isArray(m)) for (const x of m) x.needsUpdate = true;
+      else if (m) m.needsUpdate = true;
+    });
   }
 
   resize(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, this.tier.maxPixelRatio);
+    // setSize clears the canvas, so skip it when nothing changed (orientationchange often fires with no size change).
+    const key = `${w}x${h}@${dpr}`;
+    if (key === this.sizeKey) return;
+    this.sizeKey = key;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false); // CSS sizes the canvas; this sets the buffer
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // The canvas is now blank until the next scheduled frame (up to 33 ms at 30 FPS). Draw again straight away.
+    if (this.lastPrev && this.lastCur && !this.renderer.getContext().isContextLost()) this.draw(this.lastPrev, this.lastCur, this.lastAlpha, 0);
   }
 
   bufferSize(): { w: number; h: number; dpr: number } {
@@ -125,6 +200,15 @@ export class RenderView {
     this.rig.snap(state.x, state.z, state.psi);
   }
 
+  /** Keep the sun's shadow window centred on the car, snapped to shadow texels so shadows do not shimmer. */
+  private placeSun(x: number, z: number): void {
+    const texel = this.shadowSize > 0 ? (this.shadowExtent * 2) / this.shadowSize : 0;
+    const sx = texel > 0 ? Math.round(x / texel) * texel : x;
+    const sz = texel > 0 ? Math.round(z / texel) * texel : z;
+    this.sun.target.position.set(sx, 0, sz);
+    this.sun.position.set(sx + this.sunDir.x * 80, this.sunDir.y * 80, sz + this.sunDir.z * 80);
+  }
+
   /** Draw the car interpolated between the previous and current physics states. */
   draw(prev: VehicleState, cur: VehicleState, alpha: number, frameMs: number): void {
     const x = prev.x + (cur.x - prev.x) * alpha;
@@ -150,6 +234,11 @@ export class RenderView {
       this.camera.updateProjectionMatrix();
     }
     this.fxView?.update(this.camera);
+    this.mapEnv?.update(frameMs / 1000, this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    if (this.shadowOn) this.placeSun(x, z);
+    this.lastPrev = prev;
+    this.lastCur = cur;
+    this.lastAlpha = alpha;
     this.renderer.render(this.scene, this.camera);
   }
 }

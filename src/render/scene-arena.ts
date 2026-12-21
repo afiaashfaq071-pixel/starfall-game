@@ -21,6 +21,7 @@ export function buildArena(ctx: BuildContext): void {
 
   const ground = new Mesh(new PlaneGeometry(size, size), new MeshLambertMaterial({ color: 0x3e444d, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
   addOwned(ctx, ground);
 
   const grid = new GridHelper(size, 40, 0x7b8591, 0x59626d);
@@ -44,6 +45,7 @@ export function buildArena(ctx: BuildContext): void {
     coneMesh.setMatrixAt(i, dummy.matrix);
   });
   coneMesh.instanceMatrix.needsUpdate = true;
+  coneMesh.castShadow = true;
   addOwned(ctx, coneMesh);
 
   const wallMat = ctx.resources.shared('arena.wall', () => new MeshLambertMaterial({ color: 0x8a94a1 }));

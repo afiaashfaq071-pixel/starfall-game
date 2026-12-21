@@ -41,7 +41,9 @@ export class CarView {
     geo.setAttribute('normal', new BufferAttribute(data.normals, 3));
     geo.setAttribute('color', new BufferAttribute(data.colors, 3));
     geo.setIndex(new BufferAttribute(data.indices, 1));
-    this.group.add(new Mesh(geo, new MeshLambertMaterial({ vertexColors: true })));
+    const body = new Mesh(geo, new MeshLambertMaterial({ vertexColors: true }));
+    body.castShadow = true;
+    this.group.add(body);
 
     const tyreMat = new MeshLambertMaterial({ color: 0x0c0d0f });
     const wheelGeo = new CylinderGeometry(0.36, 0.36, 0.3, 14);
@@ -49,7 +51,9 @@ export class CarView {
     const place = (x: number, z: number, front: boolean): void => {
       const pivot = new Group();
       pivot.position.set(x, 0.36, z);
-      pivot.add(new Mesh(wheelGeo, tyreMat));
+      const wheel = new Mesh(wheelGeo, tyreMat);
+      wheel.castShadow = true;
+      pivot.add(wheel);
       this.group.add(pivot);
       if (front) this.frontWheels.push(pivot);
     };

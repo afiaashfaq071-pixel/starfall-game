@@ -27,6 +27,10 @@ export interface EnvironmentPreset {
 export interface WeatherPreset {
   kind: WeatherKind;
   decision: DecisionStatus;
+  /** Precipitation strength 0..1. Must be 0 for clear, cloudy and undecided, above 0 for rain and snow. */
+  intensity: number;
+  /** How much of the sky is covered by cloud sprites, 0..1. */
+  cloudCover: number;
 }
 
 export interface LightingConfig {
@@ -36,11 +40,33 @@ export interface LightingConfig {
   provisional: boolean;
 }
 
+/** Distant mountains drawn as a backdrop behind the world. Not terrain: they cannot be driven to. */
+export interface RidgeConfig {
+  /** Colour of the near layer's peaks. */
+  nearColor: number;
+  /** Colour of the far, hazier layer. */
+  farColor: number;
+  /** Peak height in metres at the backdrop distance. */
+  heightM: number;
+}
+
 export interface SkyFogConfig {
+  /** Horizon colour (also the flat background colour). */
   skyColor: number;
+  /** Colour at the top of the sky. Leave out for a flat sky (the neutral placeholder look). */
+  zenithColor?: number;
   fogColor: number;
   fogNear: number;
   fogFar: number;
+  cloudColor?: number;
+  ridge?: RidgeConfig;
+}
+
+/** Look of the placeholder ground until each map has real roads and terrain. */
+export interface GroundLook {
+  color: number;
+  /** 0 dry .. 1 soaked. Glossier ground on Medium and High. */
+  wetness: number;
 }
 
 export interface SpawnPoint {
@@ -88,9 +114,10 @@ export interface MapFeatures {
 
 export interface MapQualityOverride {
   drawDistance?: number;
+  visibilityScale?: number;
   shadowQuality?: ShadowQuality;
   particleScale?: number;
-  textureScale?: number;
+  textureMaxSize?: number;
   environmentEffects?: EnvironmentEffects;
 }
 
@@ -108,6 +135,7 @@ export interface MapDefinition {
   weather: WeatherPreset;
   lighting: LightingConfig;
   sky: SkyFogConfig;
+  ground: GroundLook;
   spawn: SpawnPoint;
   roads: RoadConfig;
   terrain: TerrainConfig;

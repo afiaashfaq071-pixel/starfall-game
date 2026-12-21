@@ -3,7 +3,8 @@ import type { InputState } from '../input/types';
 import { fullscreenSupported, isFullscreen, toggleFullscreen } from './fullscreen';
 
 export interface OverlayInfo {
-  tier: string;
+  /** Read each time the overlay draws, so a quality change shows at once. */
+  tier: () => string;
   cap: number;
   physicsHz: number;
   loadMs: number;
@@ -110,7 +111,7 @@ export class PerfOverlay {
     const cap = this.info.cap > 0 ? String(this.info.cap) : 'off';
     const i = this.input;
     const lines = [
-      `GRIPLINE  P1.1  tier ${this.info.tier.toUpperCase()}`,
+      `GRIPLINE  P1.2  tier ${this.info.tier().toUpperCase()}`,
       `FPS ${r.fps.toFixed(1)} (cap ${cap})  run avg ${this.stats.runAvgFps.toFixed(1)}`,
       `Frame ms avg ${r.avgMs.toFixed(1)}  p95 ${r.p95Ms.toFixed(1)}  max ${r.maxMs.toFixed(1)}`,
       `Spikes >${this.stats.spikeMs} ms: ${this.stats.spikes}  worst ${this.stats.worstMs.toFixed(0)} ms`,

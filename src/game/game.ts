@@ -49,11 +49,11 @@ export class Game {
   }
 
   /** Use a newly loaded map and put the car at its spawn point. */
-  setWorld(world: MapWorld): void {
+  setWorld(world: MapWorld, resetCar = true): void {
     this.collision = world.collision;
     this.ground = world.ground;
     this.spawn = world.spawn;
-    this.resetToSpawn();
+    if (resetCar) this.resetToSpawn();
   }
 
   private resetToSpawn(): void {

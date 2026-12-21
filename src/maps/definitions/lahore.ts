@@ -1,5 +1,5 @@
 import type { MapDefinition } from '../types';
-import { ORIGIN_SPAWN, SUNNY_LIGHTING, SUNNY_SKY, UNAUTHORED_COLLISION, UNAUTHORED_ROADS, UNAUTHORED_TERRAIN } from '../presets';
+import { ORIGIN_SPAWN, UNAUTHORED_COLLISION, UNAUTHORED_ROADS, UNAUTHORED_TERRAIN } from '../presets';
 
 export const lahore: MapDefinition = {
   id: 'lahore',
@@ -10,9 +10,15 @@ export const lahore: MapDefinition = {
   buildStatus: 'not-built',
   content: 'unbuilt',
   environment: { label: 'Sunny urban', timeOfDay: 'day', decision: 'confirmed' },
-  weather: { kind: 'clear', decision: 'confirmed' },
-  lighting: SUNNY_LIGHTING,
-  sky: SUNNY_SKY,
+  weather: { kind: 'clear', decision: 'confirmed', intensity: 0, cloudCover: 0.1 },
+  // Bright natural blue sky, warm sun, a little urban haze. Values are tuned for look, not final art.
+  lighting: {
+    ambient: { color: 0xeaf0f6, intensity: 0.95 },
+    sun: { color: 0xffe6bd, intensity: 1.2, position: [5, 9, 3] },
+    provisional: false,
+  },
+  sky: { skyColor: 0xc4d6e4, zenithColor: 0x3f7fc0, fogColor: 0xc4d6e4, fogNear: 90, fogFar: 340, cloudColor: 0xffffff },
+  ground: { color: 0x91918e, wetness: 0 },
   spawn: ORIGIN_SPAWN,
   roads: UNAUTHORED_ROADS,
   terrain: UNAUTHORED_TERRAIN,

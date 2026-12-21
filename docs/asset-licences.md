@@ -12,6 +12,7 @@ No asset is claimed to be commercially licensed without evidence. Nothing here i
 | Engine, tyre, exhaust, gear-shift, collision, ambience, menu audio | Audio | (none yet) | Not supplied | n/a | n/a | n/a | awaiting-supply |
 | Fonts | Font | (none yet) | Not chosen | n/a | n/a | n/a | awaiting-supply |
 | Map textures, landmark models, vegetation, building kits | Textures and models | (none yet) | Not supplied | n/a | n/a | n/a | awaiting-supply |
+| Sky gradient, mountain backdrop, cloud, rain and snow visuals | Code-generated geometry and canvas-drawn sprites | `src/render/environment-build.ts` | Written in this project, no external files | Project code | Yes, project-owned | None | original |
 | Test arena and placeholder car geometry | Code-generated geometry | `src/maps/content/test-arena.ts`, `src/render/car-view.ts` | Written in this project, no external files | Project code | Yes, project-owned | None | original |
 
 ## Notes
