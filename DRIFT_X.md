@@ -42,3 +42,20 @@ M2.3 Touch controls: `input/touch-tracker.ts` (pure multi-pointer logic), `input
 M2.4 Smoke and skid marks: `game/effects.ts` (fixed pools: 40 smoke particles, 600 skid quads on Low, nothing allocated after start) and `render/effects-view.ts` (two draw calls). `?fx=0` turns effects off so their cost on a device can be compared on versus off. The skid buffer is re-uploaded whole only when it changed (about 29 KB), not in partial ranges.
 
 M2.4.1 Visual, controls and stability polish (no physics or acceptance-target changes): readable placeholder car (`render/box-mesh.ts`, one merged vertex-colour mesh plus 4 wheels), higher-contrast ground, grid, cones and horizon fog, skid marks fixed (quads were wound facing down and were culled, so none rendered; see `skidIndices` and its regression test), smoke spawn height raised so puffs are not clipped by the ground, touch-layout HUD speed moved to bottom-centre so it no longer overlaps GAS, wider Pause/Reset gap, smaller stats overlay on short screens, overlay title updated, working `driftx.restoreContext()` debug hook. Debug view `?cam=top` shows the arena from above (useful to inspect skid marks). All art is still placeholder pending the reference-game review.
+
+## GRIPLINE P1.0 and P1.1 (the game is now named GRIPLINE; DRIFT X was the prototype name)
+
+P1.0 Brand and asset foundation
+- Approved emblem and splash are stored unchanged in `public/assets/branding/` (`gripline-logo.jpg`, `gripline-splash.jpg`). `tests/save-brand.test.ts` checks their SHA-256 so they cannot be altered by accident. Neither is displayed in the game yet.
+- `docs/asset-licences.md` is the asset licence register. Both branding images are "awaiting-approval": ownership and licence evidence has not been provided. Do not add an asset without a row there.
+- User-facing text now says GRIPLINE (page title, overlay, banner, log headers). The npm package name `drift-x` and `DRIFT_X.md` keep their names for now so `package-lock.json` stays unchanged.
+- Best score migration (`src/save/best-score.ts`): the best score is now stored under `gripline.best`. On start, if `gripline.best` has no value and `driftx.best` has one, the value is copied, read back to verify, and the old key is LEFT IN PLACE as a backup (never deleted in P1.0). If the copy fails, the old value is still used. Safe to run on every start.
+
+P1.1 Nine-map architecture (foundation only; no real map content exists)
+- `src/maps/types.ts` MapDefinition; `definitions/` one data file per map; `registry.ts` validates and enforces the approved assignment (Explore: Karachi, Lahore, Murree, Kashmir. Driving: Texas, Mumbai, Islamabad. Drifting: New York, Melbourne) and fails fast at start-up if it is broken.
+- Weather, time of day and lighting for Texas, Mumbai, Islamabad, New York and Melbourne are `awaiting-approval` with neutral stand-ins. All lighting numbers are marked provisional. Whether drifting is allowed on Driving maps is `undecided`.
+- `runtime.ts` MapRuntime: one map in memory at a time; loading unloads the previous map first; duplicate and concurrent loads build once; a newer request cancels one in flight; a failed build is rolled back. `resources.ts` tracks everything a map owns and disposes it once. `loader.ts` imports content modules on demand.
+- Today all nine city maps use `content/unbuilt.ts`, a bare placeholder ground that shows each map's own sky, fog and lighting. It is NOT a map. The original 200 m arena is the internal development map `test-arena` and is the default.
+- `world.ts` defines GroundQuery, SurfaceInfo, CollisionWorld, MapBounds and MapWorld. The vehicle is still planar and does not read ground height: slopes, ramps and jumps do not work yet.
+- Debug: `?map=<id>` loads any map (unknown ids fall back to the test arena); `window.gripline` exposes `loadMap`, `unloadMap`, `mapInfo`, `loseContext`, `restoreContext`. The overlay shows the current map and GPU geometry/texture counts.
+- Quality: only LOW exists. The tier now carries a budget (draw distance is used; shadow, particle, texture and effects fields are reserved and read by nothing yet). Medium and High are names only.

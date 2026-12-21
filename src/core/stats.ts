@@ -134,7 +134,7 @@ export class PerfStats {
 
   /** CSV text: header lines starting with #, per-second samples, then per-frame rows. */
   toCsv(meta: Record<string, string | number>): string {
-    const lines: string[] = ['# DRIFT X performance log'];
+    const lines: string[] = ['# GRIPLINE performance log'];
     for (const [k, v] of Object.entries(meta)) lines.push(`# ${k}: ${String(v).replace(/[\r\n]+/g, ' ')}`);
     lines.push(`# frames: ${this.frames}`);
     lines.push(`# run_avg_fps: ${this.runAvgFps.toFixed(2)}`);

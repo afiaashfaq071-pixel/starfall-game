@@ -1,4 +1,6 @@
-import { collideWalls } from './arena';
+import { ARENA_HALF } from './arena';
+import { FlatGround, SquareWallCollision, type CollisionWorld, type GroundQuery, type MapWorld } from '../maps/world';
+import type { SpawnPoint } from '../maps/types';
 import { DriftScorer } from './drift-score';
 import { Effects } from './effects';
 import { DEFAULT_PARAMS, type VehicleParams } from './params';
@@ -17,6 +19,10 @@ export class Game {
   readonly prev: VehicleState = createState();
   readonly score: DriftScorer;
   readonly effects = new Effects();
+  /** Current map's collision, ground and spawn. Defaults to the prototype arena until a map is loaded. */
+  collision: CollisionWorld = new SquareWallCollision(ARENA_HALF);
+  ground: GroundQuery = new FlatGround();
+  spawn: SpawnPoint = { x: 0, z: 0, psi: 0 };
   paused = false;
   wallHits = 0;
   /** Increments on every reset so views can snap their camera. */
@@ -29,21 +35,33 @@ export class Game {
   update(dt: number, input: GameInput): void {
     if (input.pausePressed) this.paused = !this.paused;
     if (input.resetPressed) {
-      resetState(this.state);
-      copyState(this.state, this.prev);
-      this.score.reset();
-      this.effects.clear();
-      this.resetCount++;
+      this.resetToSpawn();
       return;
     }
     copyState(this.state, this.prev);
     if (this.paused) return;
     stepVehicle(this.state, input, this.params, dt);
-    const hit = collideWalls(this.state);
+    const hit = this.collision.resolveVehicle(this.state);
     if (hit) this.wallHits++;
     const c = this.state;
     this.score.update(dt, c.u, c.beta, c.r, hit);
     this.effects.update(dt, c, this.params, input.handbrake);
+  }
+
+  /** Use a newly loaded map and put the car at its spawn point. */
+  setWorld(world: MapWorld): void {
+    this.collision = world.collision;
+    this.ground = world.ground;
+    this.spawn = world.spawn;
+    this.resetToSpawn();
+  }
+
+  private resetToSpawn(): void {
+    resetState(this.state, this.spawn.x, this.spawn.z, this.spawn.psi);
+    copyState(this.state, this.prev);
+    this.score.reset();
+    this.effects.clear();
+    this.resetCount++;
   }
 
   resetParams(): void {

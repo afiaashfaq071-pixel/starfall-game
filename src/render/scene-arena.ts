@@ -10,28 +10,29 @@ import {
   Object3D,
   PlaneGeometry,
   RingGeometry,
-  Scene,
 } from 'three';
 import { ARENA_HALF, RINGS, coneLayout } from '../game/arena';
+import type { BuildContext } from '../maps/runtime';
+import { addOwned } from './map-build';
 
 /** Grey-box arena: ground, grid, two drift rings, cones and four walls. One draw call per kind. */
-export function buildArena(scene: Scene): void {
+export function buildArena(ctx: BuildContext): void {
   const size = ARENA_HALF * 2;
 
   const ground = new Mesh(new PlaneGeometry(size, size), new MeshLambertMaterial({ color: 0x3e444d, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
   ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
+  addOwned(ctx, ground);
 
   const grid = new GridHelper(size, 40, 0x7b8591, 0x59626d);
   grid.position.y = 0.02;
-  scene.add(grid);
+  addOwned(ctx, grid);
 
-  const ringMat = new MeshBasicMaterial({ color: 0xd9d9d9, side: DoubleSide });
+  const ringMat = ctx.resources.shared('arena.ring', () => new MeshBasicMaterial({ color: 0xd9d9d9, side: DoubleSide }));
   for (const r of RINGS) {
     const ring = new Mesh(new RingGeometry(r - 0.25, r + 0.25, 128), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.035;
-    scene.add(ring);
+    addOwned(ctx, ring);
   }
 
   const cones = coneLayout();
@@ -43,9 +44,9 @@ export function buildArena(scene: Scene): void {
     coneMesh.setMatrixAt(i, dummy.matrix);
   });
   coneMesh.instanceMatrix.needsUpdate = true;
-  scene.add(coneMesh);
+  addOwned(ctx, coneMesh);
 
-  const wallMat = new MeshLambertMaterial({ color: 0x8a94a1 });
+  const wallMat = ctx.resources.shared('arena.wall', () => new MeshLambertMaterial({ color: 0x8a94a1 }));
   const t = 1;
   const h = 1.5;
   const walls: Array<[number, number, number, number]> = [
@@ -57,6 +58,6 @@ export function buildArena(scene: Scene): void {
   for (const [x, z, w, d] of walls) {
     const wall = new Mesh(new BoxGeometry(w, h, d), wallMat);
     wall.position.set(x, h / 2, z);
-    scene.add(wall);
+    addOwned(ctx, wall);
   }
 }

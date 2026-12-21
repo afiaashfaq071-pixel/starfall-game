@@ -5,7 +5,9 @@ import type { Effects } from '../game/effects';
 import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
 import { CarView } from './car-view';
-import { buildArena } from './scene-arena';
+import type { SceneHost } from '../maps/runtime';
+import type { EffectiveQuality } from '../maps/map-quality';
+import type { MapDefinition } from '../maps/types';
 
 export interface RenderEvents {
   onContextLost(): void;
@@ -18,11 +20,13 @@ export interface GlInfo {
   webgl2: boolean;
 }
 
-/** Draws the arena, the placeholder car and the chase camera. */
+/** Draws the loaded map, the placeholder car and the chase camera. Map content is added through `sceneHost`. */
 export class RenderView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(60, 16 / 9, 0.3, 400);
+  private readonly ambient = new AmbientLight(0xffffff, 1.05);
+  private readonly sun = new DirectionalLight(0xffffff, 0.9);
   private readonly car = new CarView();
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
@@ -39,15 +43,12 @@ export class RenderView {
     this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     host.append(this.renderer.domElement);
 
-    // Haze colour matches the fog, so the far arena fades into the sky instead of shimmering as thin lines.
+    // Sky, fog and lights are set per map by applyEnvironment(); these are only the pre-load defaults.
     const haze = new Color(0x5d6c80);
     this.scene.background = haze;
     this.scene.fog = new Fog(haze, 70, 200);
-    this.scene.add(new AmbientLight(0xffffff, 1.05));
-    const sun = new DirectionalLight(0xffffff, 0.9);
-    sun.position.set(4, 8, 5);
-    this.scene.add(sun);
-    buildArena(this.scene);
+    this.scene.add(this.ambient);
+    this.scene.add(this.sun);
     this.scene.add(this.car.group);
     this.camera.position.set(0, 3, -7);
     this.camera.lookAt(0, 1, 4);
@@ -63,6 +64,30 @@ export class RenderView {
     this.observer.observe(host);
     window.addEventListener('orientationchange', () => this.resize());
     this.resize();
+  }
+
+  /** Where map content is added and removed. */
+  get sceneHost(): SceneHost {
+    return this.scene;
+  }
+
+  /** Apply a map's sky, fog, lighting and draw distance. Mutates existing objects, so nothing is allocated. */
+  applyEnvironment(def: MapDefinition, quality: EffectiveQuality): void {
+    const { sky, lighting } = def;
+    (this.scene.background as Color).set(sky.skyColor);
+    const fog = this.scene.fog as Fog;
+    fog.color.set(sky.fogColor);
+    fog.near = sky.fogNear;
+    fog.far = sky.fogFar;
+    this.ambient.color.set(lighting.ambient.color);
+    this.ambient.intensity = lighting.ambient.intensity;
+    this.sun.color.set(lighting.sun.color);
+    this.sun.intensity = lighting.sun.intensity;
+    this.sun.position.set(...lighting.sun.position);
+    if (this.camera.far !== quality.drawDistance) {
+      this.camera.far = quality.drawDistance;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   resize(): void {

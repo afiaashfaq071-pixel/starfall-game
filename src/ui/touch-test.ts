@@ -114,7 +114,7 @@ export class TouchTestPanel {
   private exportCsv(): void {
     const q = (s: string): string => `"${s.replace(/"/g, '""')}"`;
     const rows: string[] = [
-      `# DRIFT X touch test`,
+      `# GRIPLINE touch test`,
       `# exported_at,${new Date().toISOString()}`,
       `# user_agent,${q(navigator.userAgent)}`,
       `# screen,${screen.width}x${screen.height}  viewport,${window.innerWidth}x${window.innerHeight}  dpr,${window.devicePixelRatio}`,

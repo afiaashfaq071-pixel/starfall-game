@@ -25,8 +25,8 @@ export function coneLayout(): Array<[number, number]> {
 }
 
 /** Keep the car inside the arena and reflect its velocity off the wall. Returns true if it hit. */
-export function collideWalls(s: VehicleState): boolean {
-  const lim = ARENA_HALF - CAR_RADIUS;
+export function collideWalls(s: VehicleState, halfExtent = ARENA_HALF): boolean {
+  const lim = halfExtent - CAR_RADIUS;
   let hit = false;
   const sp = Math.sin(s.psi);
   const cp = Math.cos(s.psi);

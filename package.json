@@ -2,14 +2,14 @@
   "name": "drift-x",
   "private": true,
   "version": "0.1.0",
-  "description": "DRIFT X: browser car drifting game",
+  "description": "GRIPLINE: browser 3D driving and drifting game (formerly the DRIFT X prototype)",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsc -p tests/tsconfig.json && node -e \"require('fs').writeFileSync('.test-out/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node .test-out/tests/vehicle.test.js && node .test-out/tests/camera-score.test.js && node .test-out/tests/touch.test.js && node .test-out/tests/effects.test.js && node .test-out/tests/render-data.test.js"
+    "test": "tsc -p tests/tsconfig.json && node -e \"require('fs').writeFileSync('.test-out/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node .test-out/tests/vehicle.test.js && node .test-out/tests/camera-score.test.js && node .test-out/tests/touch.test.js && node .test-out/tests/effects.test.js && node .test-out/tests/render-data.test.js && node .test-out/tests/maps.test.js && node .test-out/tests/map-runtime.test.js && node .test-out/tests/save-brand.test.js"
   },
   "dependencies": {
     "three": "^0.170.0"

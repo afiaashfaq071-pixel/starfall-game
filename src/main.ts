@@ -13,6 +13,10 @@ import { TuningPanel } from './ui/tuning-panel';
 import { Hud } from './ui/hud';
 import { TouchControls, wantsTouchControls } from './ui/touch-controls';
 import { TouchTestPanel } from './ui/touch-test';
+import { MapRuntime } from './maps/runtime';
+import { loadContent } from './maps/loader';
+import { findMap } from './maps/registry';
+import { browserStorage, loadBest, saveBest } from './save/best-score';
 
 const PHYSICS_HZ = 60;
 
@@ -25,25 +29,6 @@ function showBanner(message: string): void {
 }
 function hideBanner(): void {
   banner.hidden = true;
-}
-
-const BEST_KEY = 'driftx.best';
-
-function loadBest(): number {
-  try {
-    const v = Number(window.localStorage.getItem(BEST_KEY));
-    return Number.isFinite(v) && v > 0 ? v : 0;
-  } catch {
-    return 0; // storage can be blocked; the game still works without it
-  }
-}
-
-function saveBest(v: number): void {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(Math.round(v)));
-  } catch {
-    /* ignore */
-  }
 }
 
 function heapMB(): number | null {
@@ -69,9 +54,17 @@ function start(): void {
       },
     });
   } catch {
-    showBanner('This browser could not start WebGL, so DRIFT X cannot run here. Try Chrome or Edge, and check that hardware acceleration is on.');
+    showBanner('This browser could not start WebGL, so GRIPLINE cannot run here. Try Chrome or Edge, and check that hardware acceleration is on.');
     return;
   }
+
+  const runtime = new MapRuntime(view.sceneHost, loadContent, tier, {
+    onEnvironment: (def, quality) => view.applyEnvironment(def, quality),
+  });
+  const requestedMap = new URLSearchParams(window.location.search).get('map');
+  const mapId = requestedMap && findMap(requestedMap) ? requestedMap : 'test-arena';
+  const mapNote = requestedMap && !findMap(requestedMap) ? `  (unknown map "${requestedMap}", using test-arena)` : '';
+  if (mapNote) console.warn(`GRIPLINE:${mapNote}`);
 
   const input = new InputManager();
   input.add(new KeyboardSource());
@@ -81,7 +74,8 @@ function start(): void {
 
   const stats = new PerfStats(50, heapMB);
 
-  const game = new Game(loadBest());
+  const storage = browserStorage();
+  const game = new Game(loadBest(storage));
   const fxOn = new URLSearchParams(window.location.search).get('fx') !== '0';
   game.effects.enabled = fxOn;
   view.attachEffects(game.effects);
@@ -124,6 +118,8 @@ function start(): void {
         cpu_threads: navigator.hardwareConcurrency ?? 'n/a',
         fullscreen: document.fullscreenElement ? 'yes' : 'no',
         effects: fxOn ? 'on' : 'off',
+        map: runtime.current?.def.id ?? 'none',
+        map_state: runtime.state,
       }),
     },
     input.state,
@@ -131,7 +127,10 @@ function start(): void {
   overlay.setExtra(() => {
     const c = game.state;
     const kmh = Math.hypot(c.u, c.w) * 3.6;
+    const mem = view.renderer.info.memory;
+    const cur = runtime.current;
     return [
+      `Map ${cur ? cur.def.id + ' [' + cur.def.buildStatus + ']' : runtime.state}${mapNote}  GPU geo ${mem.geometries} tex ${mem.textures}`,
       `Car ${kmh.toFixed(0)} km/h  slip ${((c.beta * 180) / Math.PI).toFixed(0)} deg  yaw ${c.r.toFixed(2)}`,
       `u ${c.u.toFixed(1)}  w ${c.w.toFixed(1)}  pos ${c.x.toFixed(0)},${c.z.toFixed(0)}${game.paused ? '  PAUSED' : ''}`,
     ];
@@ -144,7 +143,7 @@ function start(): void {
         game.update(dt, input.poll());
         if (game.score.best > savedBest && game.score.state === 'banked') {
           savedBest = game.score.best;
-          saveBest(savedBest);
+          saveBest(storage, savedBest);
         }
         if (game.paused !== wasPaused) {
           if (game.paused) showBanner('Paused. Press Esc to resume.');
@@ -183,15 +182,29 @@ function start(): void {
     }
   });
 
-  // Hooks for testing context-loss handling from the browser console. The extension object is taken
-  // while the context is alive, because getExtension() returns null once it has been lost.
+  // Debug hooks for the browser console: context loss and map lifecycle checks.
   const loseExt = view.renderer.getContext().getExtension('WEBGL_lose_context');
-  (window as unknown as { driftx: unknown }).driftx = {
+  const loadMap = async (id: string): Promise<string> => {
+    const m = await runtime.load(id);
+    game.setWorld(m.world);
+    return m.def.id;
+  };
+  (window as unknown as { gripline: unknown }).gripline = {
     loseContext: () => loseExt?.loseContext(),
     restoreContext: () => loseExt?.restoreContext(),
+    loadMap,
+    unloadMap: () => runtime.unload(),
+    mapInfo: () => {
+      const mem = view.renderer.info.memory;
+      return { state: runtime.state, map: runtime.current?.def.id ?? null, loads: runtime.loads, unloads: runtime.unloads, tracked: runtime.current?.resources.count ?? 0, geometries: mem.geometries, textures: mem.textures };
+    },
   };
 
-  loop.start();
+  // The loop starts once the first map is in place. On failure the player gets a clear message instead of a blank screen.
+  loadMap(mapId).then(
+    () => loop.start(),
+    (e: unknown) => showBanner(`Could not load the map: ${e instanceof Error ? e.message : String(e)}`),
+  );
 }
 
 start();
