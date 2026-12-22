@@ -1,5 +1,5 @@
 import { ok, run, test } from './harness';
-import { MIN_TARGET, computeMenuLayout } from '../src/ui/menu-layout';
+import { MIN_TARGET, computeMenuLayout, computeShowroomLayout } from '../src/ui/menu-layout';
 
 const SIZES: Array<[number, number]> = [
   [640, 320], [640, 360], [720, 360], [800, 360], [854, 390], [915, 412], [932, 430], [1024, 600], [1280, 720], [1366, 768], [1920, 1080], [2400, 1080], [2560, 1440], [3840, 2160],
@@ -48,6 +48,33 @@ test('degenerate sizes do not produce NaN or negative values', () => {
 
 test('layout is deterministic (same input, same output)', () => {
   ok(JSON.stringify(computeMenuLayout(1280, 720)) === JSON.stringify(computeMenuLayout(1280, 720)), 'same');
+});
+
+test('showroom: right tiles never run into the bottom row, and tiles are touch sized', () => {
+  for (const [w, h] of SIZES) {
+    const l = computeShowroomLayout(w, h);
+    const base = computeMenuLayout(w, h);
+    const top = l.bar + base.pad;
+    const bottomRowTop = h - base.pad - base.primaryH;
+    ok(top + l.rightColumnH <= bottomRowTop, `${w}x${h}: column ends ${top + l.rightColumnH} > row top ${bottomRowTop}`);
+    ok(l.tile >= (h < 360 ? 40 : MIN_TARGET), `${w}x${h}: tile ${l.tile}`);
+  }
+});
+
+test('showroom: bottom row and side groups fit across the width', () => {
+  for (const [w, h] of SIZES) {
+    const l = computeShowroomLayout(w, h);
+    const base = computeMenuLayout(w, h);
+    const used = 2 * base.pad + 2 * l.tile + base.gap + l.garageW + l.playW + base.gap + 150; /* 150: centre dev button */
+    ok(used <= w, `${w}x${h}: bottom row needs ${used}`);
+  }
+});
+
+test('showroom: garage panel leaves room for the car and shifts it left', () => {
+  for (const [w, h] of SIZES) {
+    const l = computeShowroomLayout(w, h);
+    ok(l.garagePanelW <= w * 0.4 && l.garageShift < 0, `${w}x${h}: panel ${l.garagePanelW}`);
+  }
 });
 
 void run();

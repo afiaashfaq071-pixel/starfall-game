@@ -10,11 +10,15 @@ export interface StartupTask {
   run(): Promise<void>;
   /** Fail this task if it takes longer than this. Default 20 s. */
   timeoutMs?: number;
+  /** Relative size of this task, so the percentage reflects how much work is done. Default 1. */
+  weight?: number;
   /** An optional task is skipped (not fatal) when it fails, for example the logo image. */
   optional?: boolean;
 }
 
 export interface StartupProgress {
+  /** Fraction 0..1 of the total weight that has really finished. */
+  fraction: number;
   done: number;
   total: number;
   label: string;
@@ -56,10 +60,13 @@ export async function runStartup(
 ): Promise<StartupResult> {
   const skipped: string[] = [];
   const total = tasks.length;
-  onProgress({ done: 0, total, label: tasks[0]?.label ?? '' });
+  const weights = tasks.map((t) => Math.max(0, t.weight ?? 1));
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  let finished = 0;
+  onProgress({ fraction: 0, done: 0, total, label: tasks[0]?.label ?? '' });
   for (let i = 0; i < total; i++) {
     const t = tasks[i];
-    onProgress({ done: i, total, label: t.label });
+    onProgress({ fraction: finished / sum, done: i, total, label: t.label });
     try {
       await withTimeout(t.run(), t.timeoutMs ?? DEFAULT_TASK_TIMEOUT_MS, t.label, timers);
     } catch (e) {
@@ -71,7 +78,8 @@ export async function runStartup(
         throw new StartupError(t.label, e instanceof Error ? e.message : String(e));
       }
     }
-    onProgress({ done: i + 1, total, label: tasks[i + 1]?.label ?? t.label });
+    finished += weights[i];
+    onProgress({ fraction: finished / sum, done: i + 1, total, label: tasks[i + 1]?.label ?? t.label });
   }
   return { skipped };
 }

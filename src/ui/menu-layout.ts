@@ -43,3 +43,37 @@ export function computeMenuLayout(w: number, h: number): MenuLayout {
   const stageShift = Math.round((pad + column) / 2);
   return { compact, pad, gap, logo, primaryH, buttonH, font, column, stackH, stageShift };
 }
+
+export interface ShowroomLayout {
+  /** Height of the top bar (profile, brand, currency). */
+  bar: number;
+  /** Side of one square tile in the right column and bottom-left group. */
+  tile: number;
+  tileGap: number;
+  /** Bottom action sizes. */
+  playW: number;
+  garageW: number;
+  /** Space the 4 right tiles use, top to bottom, below the bar and above the bottom row. Always fits. */
+  rightColumnH: number;
+  /** Garage screen: info panel width and the sideways shift (px) that centres the car in the free area. */
+  garagePanelW: number;
+  garageShift: number;
+}
+
+/** Sizes for the showroom screen so nothing overlaps on short landscape phones or large monitors. Pure, unit tested. */
+export function computeShowroomLayout(w: number, h: number): ShowroomLayout {
+  const base = computeMenuLayout(w, h);
+  const width = Math.max(1, w);
+  const height = Math.max(1, h);
+  const bar = Math.round(clamp(height * 0.13, 44, 64));
+  const minTile = height < 360 ? 40 : MIN_TARGET;
+  const tileGap = base.gap;
+  const avail = height - bar - base.pad * 2 - (base.primaryH + base.pad);
+  const tile = Math.round(clamp((avail - 3 * tileGap) / 4, minTile, 84));
+  const rightColumnH = 4 * tile + 3 * tileGap;
+  const playW = Math.round(clamp(width * 0.2, 150, 240));
+  const garageW = Math.round(clamp(width * 0.14, 110, 170));
+  const garagePanelW = Math.round(clamp(width * 0.32, 220, 360));
+  const garageShift = -Math.round((garagePanelW + base.pad) / 2);
+  return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift };
+}

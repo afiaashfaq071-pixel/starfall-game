@@ -5,7 +5,7 @@ import { FixedStepper } from './core/stepper';
 import { PerfStats } from './core/stats';
 import { InputManager } from './input/manager';
 import { KeyboardSource } from './input/keyboard';
-import { TIERS, isTierName, resolveTier, withTargetFps } from './quality';
+import { TIERS, isTierName, resolveTier, withTargetFps, type TierName } from './quality';
 import { RenderView } from './render/renderer';
 import { PerfOverlay } from './ui/overlay';
 import { toggleFullscreen } from './ui/fullscreen';
@@ -18,8 +18,11 @@ import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
+import { loadQuality, saveQuality } from './save/settings';
+import { LoadingMeter } from './app/loading-meter';
 import { AppUI } from './ui/app-ui';
 import { ScreenFlow, type FeatureId, type ScreenId } from './ui/flow';
+import type { ShowroomLayout } from './ui/menu-layout';
 import { button } from './ui/components';
 import { installRotateTestButton } from './app/rotate-test-button'; // TEMPORARY test button
 import { OrientationGate, needsLandscape, tryLockLandscape } from './app/orientation';
@@ -50,6 +53,10 @@ type Mode = 'none' | 'menu' | 'game';
 interface App {
   readonly view: RenderView;
   mode(): Mode;
+  /** Current graphics tier. */
+  quality(): TierName;
+  /** Change tier from Settings. Saves the choice and rebuilds only the showroom; no map reload, no page reload. */
+  applyQuality(name: TierName): Promise<TierName>;
   /** Show the 3D showroom and start drawing it. Unloads any map. */
   enterMenu(): void;
   /** Load a map and switch to driving. Rejects (leaving the menu as it was) if the map fails to load. */
@@ -61,7 +68,7 @@ interface App {
  * from enterMenu() or enterGame(). Throws if WebGL cannot start.
  */
 function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
-  let tier = resolveTier(window.location.search);
+  let tier = resolveTier(window.location.search, loadQuality(browserStorage()));
   let mode: Mode = 'none'; // the loop must not run before the menu or a map is in place
 
   let view: RenderView;
@@ -252,7 +259,21 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
   return {
     view,
     mode: () => mode,
+    quality: () => tier.name,
+    async applyQuality(name: TierName): Promise<TierName> {
+      if (!isTierName(name)) throw new Error(`Unknown quality "${name}"`);
+      tier = withTargetFps(TIERS[name], tier.targetFps);
+      view.setTier(tier);
+      runtime.setTier(tier);
+      saveQuality(storage, name);
+      if (mode === 'menu') {
+        view.exitMenu(); // the showroom's lights and shadows follow the tier
+        view.enterMenu();
+      }
+      return tier.name;
+    },
     enterMenu(): void {
+      if (mode === 'menu') return;
       mode = 'none';
       hideBanner();
       game.paused = false;
@@ -290,7 +311,7 @@ function directMapId(): string | null {
 
 const SPLASH_MS = 2000; // brand display time. The player can skip after SKIP_AFTER_MS.
 const SPLASH_SKIP_AFTER_MS = 600;
-const LOADING_MIN_MS = 500; // only so the loading screen does not flash for one frame; progress itself is real
+const LOADING_MIN_MS = 2500; // the loading screen stays at least this long; the percentage is paced by it but never exceeds the real progress
 const SLOW_NOTICE_MS = 15000;
 
 async function boot(root: HTMLElement): Promise<void> {
@@ -299,20 +320,38 @@ async function boot(root: HTMLElement): Promise<void> {
   });
   document.body.dataset.screen = 'splash';
   let app: App | null = null;
-  let shift = 0;
-  let skipSplash: (() => void) | null = null;
+    let skipSplash: (() => void) | null = null;
+
+  let lay: ShowroomLayout | null = null;
+  let softFrom: ScreenId = 'menu';
+  const savedTier = (): TierName => resolveTier(window.location.search, loadQuality(browserStorage())).name;
+  /** Sideways shift of the 3D view: the garage moves the car left to make room for its panel. */
+  const shiftFor = (screen: ScreenId): number | null => (screen === 'garage' ? (lay?.garageShift ?? 0) : screen === 'coming-soon' ? null : 0);
+  const applyShift = (screen: ScreenId): void => {
+    const v = shiftFor(screen);
+    if (v !== null) app?.view.setMenuShift(v);
+  };
 
   const ui = new AppUI(root, {
     onSplashSkip: () => skipSplash?.(),
     onPlay: () => void go('coming-soon', 'play'),
-    onFeature: (f) => void go('coming-soon', f),
-    onBack: () => void go('menu', null, () => app?.enterMenu()),
+    onFeature: (f) => {
+      softFrom = flow.screen;
+      void go('coming-soon', f);
+    },
+    onNavigate: (to) => void go(to),
+    onBack: () => {
+      const target: ScreenId = flow.screen === 'coming-soon' && softFrom === 'garage' ? 'garage' : 'menu';
+      void go(target, null, () => app?.enterMenu());
+    },
     onTestDrive: () => void startDrive(),
     onRetry: () => void loadAndEnter(),
     onFullscreen: () => void toggleFullscreen(),
+    onQuality: (name) => (app ? app.applyQuality(name) : Promise.reject(new Error('Graphics are not ready'))),
+    getQuality: () => app?.quality() ?? savedTier(),
     onLayout: (l) => {
-      shift = l.stageShift;
-      app?.view.setMenuShift(shift);
+      lay = l;
+      applyShift(flow.screen);
     },
   });
 
@@ -322,6 +361,7 @@ async function boot(root: HTMLElement): Promise<void> {
     if (!t) return false;
     try {
       await before?.();
+      applyShift(to);
       await ui.show(to, feature);
     } catch (e) {
       flow.cancel(t);
@@ -343,37 +383,44 @@ async function boot(root: HTMLElement): Promise<void> {
   const tasks: StartupTask[] = [
     {
       label: 'Starting graphics',
+      weight: 3,
       run: async () => {
         app ??= buildApp({ onMenuRequest: () => void goMenu() });
-        app.view.setMenuShift(shift);
+        ui.refreshQuality();
       },
     },
-    { label: 'Loading logo', optional: true, run: () => ui.loadLogo() },
+    { label: 'Loading logo', optional: true, weight: 1, run: () => ui.loadLogo() },
     {
       label: 'Preparing showroom',
+      weight: 3,
       run: async () => {
         // Draw the showroom once so shaders are compiled before the player sees it, then remove it again.
         app?.view.enterMenu();
         app?.view.exitMenu();
       },
     },
-    { label: 'Loading game content', run: async () => void (await loadContent('test-arena')) },
+    { label: 'Loading game content', weight: 2, run: async () => void (await loadContent('test-arena')) },
   ];
 
   async function loadAndEnter(): Promise<void> {
     if (!(await go('loading'))) return;
-    const t0 = performance.now();
     const slow = setTimeout(() => ui.setSlowNotice(true), SLOW_NOTICE_MS);
+    const meter = new LoadingMeter(LOADING_MIN_MS);
+    meter.start(performance.now());
+    const meterDone = ui.runMeter(meter);
     try {
-      await runStartup(tasks, (p) => ui.setProgress(p));
-      const rest = LOADING_MIN_MS - (performance.now() - t0);
-      if (rest > 0) await new Promise<void>((r) => setTimeout(r, rest));
+      await runStartup(tasks, (p) => {
+        ui.setProgress(p);
+        meter.setReal(p.fraction);
+      });
+      await meterDone; // 100% is shown only when the real work is done AND the minimum display time has passed
       clearTimeout(slow);
       ui.setSlowNotice(false);
       await gate.landscape(); // never open the menu in portrait
       await goMenu();
     } catch (e) {
       clearTimeout(slow);
+      ui.cancelMeter();
       ui.setSlowNotice(false);
       const msg = e instanceof StartupError ? (e.timedOut ? `${e.message}. Check your connection and try again.` : e.message) : e instanceof Error ? e.message : String(e);
       console.error('GRIPLINE start-up failed:', e);

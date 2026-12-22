@@ -82,10 +82,11 @@ export function isTierName(s: string): s is TierName {
  * `?quality=low|medium|high` picks the tier (anything else gives low). `?fps=30|60|0` overrides the render
  * cap for testing. The frame-rate option is separate from the tier: no tier changes the cap by itself.
  */
-export function resolveTier(search: string): QualityTier {
+export function resolveTier(search: string, saved: TierName | null = null): QualityTier {
   const p = new URLSearchParams(search);
   const q = p.get('quality');
-  const base = q !== null && isTierName(q) ? TIERS[q] : LOW;
+  // The URL wins (testing links), then the player's saved choice, then Low.
+  const base = q !== null && isTierName(q) ? TIERS[q] : saved !== null && !p.has('quality') ? TIERS[saved] : LOW;
   const raw = p.get('fps');
   if (raw === null) return base;
   const n = Number(raw);

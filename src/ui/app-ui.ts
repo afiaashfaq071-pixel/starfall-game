@@ -1,7 +1,11 @@
 import { button, chip, el, progressBar, type ProgressBar } from './components';
+import { ICONS, type IconName } from './icons';
 import type { FeatureId, ScreenId } from './flow';
-import { computeMenuLayout, type MenuLayout } from './menu-layout';
+import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from './menu-layout';
 import type { StartupProgress } from '../app/startup';
+import type { LoadingMeter } from '../app/loading-meter';
+import { CAR_CATALOG, CarSelection } from '../game/cars';
+import { TIERS, TIER_NAMES, type TierName } from '../quality';
 
 export const FADE_MS = 260;
 export const LOGO_URL = '/assets/branding/gripline-logo.jpg';
@@ -10,26 +14,46 @@ export interface UiHandlers {
   onSplashSkip(): void;
   onPlay(): void;
   onFeature(f: FeatureId): void;
+  /** Open a real screen (garage or settings) from the showroom. */
+  onNavigate(to: 'garage' | 'settings'): void;
   onBack(): void;
   onTestDrive(): void;
   onRetry(): void;
   onFullscreen(): void;
-  onLayout(l: MenuLayout): void;
+  /** Change graphics quality. Resolves with the tier actually applied. */
+  onQuality(name: TierName): Promise<TierName>;
+  getQuality(): TierName;
+  /** Layout changed (first call and on resize): the caller decides the 3D view shift for the current screen. */
+  onLayout(l: ShowroomLayout): void;
 }
 
 const FEATURES: Record<FeatureId, { title: string; text: string }> = {
   play: { title: 'Play', text: 'Game modes and map selection are not built yet. They arrive in a later update.' },
-  garage: { title: 'Garage', text: 'Car selection and the garage are not built yet. They arrive in a later update.' },
+  garage: { title: 'Garage', text: 'The garage is not available here.' },
   modification: { title: 'Modification', text: 'Car modification is not built yet. It arrives in a later update.' },
-  settings: { title: 'Settings', text: 'Settings are not built yet. They arrive in a later update.' },
+  settings: { title: 'Settings', text: 'Settings are not available here.' },
+  store: { title: 'Store', text: 'The store is not built yet. There is no real or in-game purchasing.' },
+  challenges: { title: 'Challenges', text: 'Challenges are not built yet. They arrive in a later update.' },
+  progress: { title: 'Progress', text: 'Progress tracking is not built yet. It arrives in a later update.' },
+  premium: { title: 'Premium', text: 'Premium membership is not built yet. Nothing can be bought or joined.' },
+  rewards: { title: 'Rewards', text: 'Daily rewards are not built yet. They arrive in a later update.' },
 };
 
 export function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+const TIER_LABEL: Record<TierName, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+
+/** Facts about a tier, read from the real tier data so the text cannot drift from what the tier does. */
+export function describeTier(name: TierName): string {
+  const t = TIERS[name];
+  const shadows = t.shadowQuality === 'off' ? 'Shadows off' : t.shadowQuality === 'low' ? 'Soft shadows, low detail' : 'Shadows, high detail';
+  return `${shadows}. View distance ${t.drawDistance} m. Pixel ratio up to ${t.maxPixelRatio}.`;
+}
+
 /**
- * The DOM side of the front end: splash, loading, error, main menu and "coming soon" screens inside #ui.
+ * The DOM side of the front end: splash, loading, error, showroom (main menu), garage, settings and "coming soon" screens.
  * It only shows and hides screens and reports button presses. Which screen may come next is decided by ScreenFlow.
  * Only one screen is ever visible: the current one fades out completely before the next fades in.
  */
@@ -40,6 +64,7 @@ export class AppUI {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
   private layoutRaf = 0;
+  private meterRaf = 0;
 
   private readonly splashImg: HTMLImageElement;
   private readonly splashFallback: HTMLElement;
@@ -48,14 +73,23 @@ export class AppUI {
   private readonly wordmarks: HTMLElement[] = [];
   private progress!: ProgressBar;
   private statusText!: HTMLElement;
-  private countText!: HTMLElement;
+  private percentText!: HTMLElement;
   private slowText!: HTMLElement;
   private errorText!: HTMLElement;
   private softTitle!: HTMLElement;
   private softText!: HTMLElement;
   private toast!: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastLayout: MenuLayout | null = null;
+  private qualityChip!: HTMLElement;
+  private qualityButtons = new Map<TierName, HTMLButtonElement>();
+  private qualityNote!: HTMLElement;
+  private cardButtons = new Map<string, HTMLButtonElement>();
+  private garageTitle!: HTMLElement;
+  private garageNote!: HTMLElement;
+  private readonly cars = new CarSelection();
+  private layout: ShowroomLayout | null = null;
+  private qualityBusy = false;
+  private keyboardMode = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -70,7 +104,9 @@ export class AppUI {
     this.splashFallback = splash.querySelector<HTMLElement>('.splash__fallback') as HTMLElement;
 
     this.buildLoading();
-    this.buildMenu();
+    this.buildShowroom();
+    this.buildGarage();
+    this.buildSettings();
     this.buildSoon();
     this.buildError();
     for (const [id, s] of this.screens) {
@@ -80,12 +116,15 @@ export class AppUI {
 
     const skip = (): void => this.h.onSplashSkip();
     this.on(splash, 'pointerdown', skip);
+    this.on(window, 'pointerdown', () => (this.keyboardMode = false));
     this.on(window, 'keydown', (e) => {
+      this.keyboardMode = true;
       if (this.current === 'splash' && !(e as KeyboardEvent).repeat) skip();
     });
     this.on(window, 'resize', () => this.scheduleLayout());
     this.on(window, 'orientationchange', () => this.scheduleLayout());
     this.applyLayout();
+    this.refreshQuality();
   }
 
   private on(t: EventTarget, type: string, fn: (e: Event) => void): void {
@@ -93,7 +132,7 @@ export class AppUI {
     this.listeners.push(() => t.removeEventListener(type, fn));
   }
 
-  // ---------- building ----------
+  // ---------- building blocks ----------
 
   private logo(cls: string): HTMLImageElement {
     const img = el('img', cls);
@@ -115,50 +154,216 @@ export class AppUI {
     return w;
   }
 
+  private tile(icon: IconName, label: string, onClick: () => void, extra = ''): HTMLButtonElement {
+    const b = el('button', `ui-tile ${extra}`.trim());
+    b.type = 'button';
+    b.insertAdjacentHTML('beforeend', ICONS[icon]);
+    b.append(el('span', 'ui-tile__label', label));
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  private header(title: string, onBack: () => void): HTMLElement {
+    const bar = el('div', 'screen-head');
+    bar.append(button({ label: 'Back', kind: 'secondary', icon: 'back', onClick: onBack }), el('h2', 'screen-head__title', title));
+    return bar;
+  }
+
+  // ---------- screens ----------
+
   private buildLoading(): void {
     const s = el('section', 'screen screen--opaque loading');
     s.setAttribute('aria-label', 'Loading');
     this.progress = progressBar();
+    this.percentText = el('div', 'loading__percent', '0%');
     this.statusText = el('span');
-    this.countText = el('span', 'loading__count');
     const status = el('div', 'loading__status');
     status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    status.append(el('span', 'loading__tick'), this.statusText, this.countText);
+    status.append(el('span', 'loading__tick'), this.statusText);
     this.slowText = el('p', 'loading__slow');
-    s.append(this.logo('loading__logo'), this.wordmark('loading__wordmark'), this.progress.root, status, this.slowText);
+    s.append(this.logo('loading__logo'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText);
     this.screens.set('loading', s);
   }
 
-  private buildMenu(): void {
+  private buildShowroom(): void {
     const s = el('section', 'screen menu');
-    s.setAttribute('aria-label', 'Main menu');
-    const col = el('div', 'menu__col');
-    const play = button({ label: 'Play', kind: 'primary', icon: 'play', onClick: () => this.h.onPlay() });
-    const entries: Array<[FeatureId, string, 'garage' | 'wrench' | 'gear']> = [
-      ['garage', 'Garage', 'garage'],
-      ['modification', 'Modification', 'wrench'],
-      ['settings', 'Settings', 'gear'],
-    ];
-    col.append(this.logo('menu__logo'), this.wordmark('menu__wordmark'), play);
-    for (const [id, label, icon] of entries) col.append(button({ label, kind: 'secondary', icon, onClick: () => this.h.onFeature(id) }));
+    s.setAttribute('aria-label', 'Main showroom');
 
+    // Top left: profile block. Structure only; no account exists.
+    const profile = el('div', 'profile');
+    const avatar = el('div', 'profile__avatar');
+    avatar.insertAdjacentHTML('beforeend', ICONS.user);
+    const who = el('div', 'profile__who');
+    who.append(el('span', 'profile__name', 'Guest driver'), el('span', 'profile__sub', 'Profile coming soon'));
+    profile.append(avatar, who);
+
+    // Top centre: brand.
+    const brand = el('div', 'menu__brand');
+    brand.append(this.logo('menu__logo'), this.wordmark('menu__wordmark'));
+
+    // Top right: currency, quality status, fullscreen.
     const top = el('div', 'menu__top');
-    // Coin balance presentation only. The economy is not built, so the value is a fixed 0.
     const coins = chip('coin', '0');
-    coins.root.setAttribute('aria-label', 'Coins: 0');
-    coins.root.title = 'Coins (economy not built yet)';
-    const audio = button({ label: 'Music', kind: 'secondary', iconOnly: true, icon: 'speakerOff', ariaLabel: 'Music (not available yet)', onClick: () => this.showToast('Music and sound arrive in a later update.') });
-    audio.setAttribute('aria-disabled', 'true');
+    coins.root.setAttribute('aria-label', 'Coins: 0 (temporary value)');
+    coins.root.title = 'Temporary value. The economy is not built yet.';
+    this.qualityChip = el('div', 'ui-chip ui-chip--text');
+    this.qualityChip.title = 'Graphics quality (change in Settings)';
     const full = button({ label: 'Fullscreen', kind: 'secondary', iconOnly: true, icon: 'fullscreen', onClick: () => this.h.onFullscreen() });
-    top.append(coins.root, audio, full);
+    top.append(coins.root, this.qualityChip, full);
 
-    const foot = el('div', 'menu__foot');
-    foot.append(el('span', 'menu__note', 'Car model: temporary placeholder'), button({ label: 'Test drive (development)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
+    // Right column: organised sections. All are "coming soon" for now.
+    const right = el('div', 'menu__right');
+    right.append(
+      this.tile('store', 'Store', () => this.h.onFeature('store')),
+      this.tile('flag', 'Challenges', () => this.h.onFeature('challenges')),
+      this.tile('chart', 'Progress', () => this.h.onFeature('progress')),
+      this.tile('diamond', 'Premium', () => this.h.onFeature('premium'), 'ui-tile--accent'),
+    );
+
+    // Bottom left: settings (real) and rewards (coming soon).
+    const left = el('div', 'menu__left');
+    left.append(this.tile('gear', 'Settings', () => this.h.onNavigate('settings')), this.tile('gift', 'Rewards', () => this.h.onFeature('rewards')));
+
+    // Bottom centre: placeholder note and development button.
+    const mid = el('div', 'menu__mid');
+    mid.append(el('span', 'menu__note', 'Car model: temporary placeholder'), button({ label: 'Test drive (dev)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
+
+    // Bottom right: garage and the main action.
+    const act = el('div', 'menu__actions');
+    act.append(
+      button({ label: 'Garage', kind: 'secondary', icon: 'car', onClick: () => this.h.onNavigate('garage') }),
+      button({ label: 'Play', kind: 'primary', icon: 'play', onClick: () => this.h.onPlay() }),
+    );
+
     this.toast = el('div', 'menu__toast');
     this.toast.setAttribute('role', 'status');
-    s.append(col, top, foot, this.toast);
+    s.append(profile, brand, top, right, left, mid, act, this.toast);
     this.screens.set('menu', s);
+  }
+
+  private buildGarage(): void {
+    const s = el('section', 'screen garage');
+    s.setAttribute('aria-label', 'Garage');
+    const head = this.header('Garage', () => this.h.onBack());
+
+    const panel = el('div', 'ui-panel garage__panel');
+    this.garageTitle = el('h3', 'ui-title');
+    this.garageNote = el('p', 'ui-text');
+    const rows = el('dl', 'garage__rows');
+    for (const [k, v] of [
+      ['Model', 'Placeholder (box shapes)'],
+      ['Status', 'In development'],
+      ['Specifications', 'Not available yet'],
+    ]) {
+      rows.append(el('dt', undefined, k), el('dd', undefined, v));
+    }
+    panel.append(el('p', 'menu__note', 'Selected car'), this.garageTitle, this.garageNote, rows, button({ label: 'Modification', kind: 'secondary', icon: 'wrench', small: true, onClick: () => this.h.onFeature('modification') }));
+
+    const strip = el('div', 'garage__cards');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', 'Car selection');
+    for (const car of CAR_CATALOG) {
+      const b = el('button', 'car-card');
+      b.type = 'button';
+      b.dataset.car = car.id;
+      b.append(el('span', 'car-card__name', car.name), el('span', 'car-card__state'));
+      b.addEventListener('click', () => this.pickCar(car.id));
+      this.cardButtons.set(car.id, b);
+      strip.append(b);
+    }
+    s.append(head, panel, strip);
+    this.screens.set('garage', s);
+    this.refreshGarage();
+  }
+
+  private pickCar(id: string): void {
+    if (!this.cars.select(id)) {
+      this.showToast('That car is planned. Its model is not integrated yet.', 'garage');
+      return;
+    }
+    this.refreshGarage();
+  }
+
+  private refreshGarage(): void {
+    const sel = this.cars.selected;
+    this.garageTitle.textContent = sel.name;
+    this.garageNote.textContent = sel.note;
+    for (const car of CAR_CATALOG) {
+      const b = this.cardButtons.get(car.id);
+      if (!b) continue;
+      const selected = car.id === this.cars.selectedId;
+      const planned = car.status === 'planned';
+      b.classList.toggle('is-selected', selected);
+      b.classList.toggle('is-planned', planned);
+      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      b.setAttribute('aria-disabled', planned ? 'true' : 'false');
+      const state = b.querySelector('.car-card__state');
+      if (state) state.textContent = selected ? 'Selected' : planned ? 'Planned' : 'Available';
+    }
+  }
+
+  private buildSettings(): void {
+    const s = el('section', 'screen settings');
+    s.setAttribute('aria-label', 'Settings');
+    const head = this.header('Settings', () => this.h.onBack());
+    const panel = el('div', 'ui-panel settings__panel');
+
+    panel.append(el('h3', 'ui-title', 'Graphics quality'));
+    const seg = el('div', 'segmented');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Graphics quality');
+    for (const name of TIER_NAMES) {
+      const b = button({ label: TIER_LABEL[name], kind: 'secondary', onClick: () => void this.chooseQuality(name) });
+      b.dataset.tier = name;
+      this.qualityButtons.set(name, b);
+      seg.append(b);
+    }
+    this.qualityNote = el('p', 'ui-text settings__note');
+    this.qualityNote.setAttribute('role', 'status');
+    panel.append(seg, this.qualityNote);
+
+    const list = el('ul', 'settings__list');
+    for (const [name, tag] of [
+      ['Sound effects', 'Unavailable'],
+      ['Music', 'Unavailable'],
+      ['Controls', 'Coming soon'],
+      ['Language', 'Coming soon'],
+    ]) {
+      const li = el('li', 'settings__row');
+      li.setAttribute('aria-disabled', 'true');
+      li.append(el('span', undefined, name), el('span', 'settings__tag', tag));
+      list.append(li);
+    }
+    panel.append(list);
+    s.append(head, panel);
+    this.screens.set('settings', s);
+  }
+
+  private async chooseQuality(name: TierName): Promise<void> {
+    if (this.qualityBusy || name === this.h.getQuality()) return;
+    this.qualityBusy = true;
+    try {
+      await this.h.onQuality(name);
+    } catch (e) {
+      this.qualityNote.textContent = `Could not change quality: ${e instanceof Error ? e.message : String(e)}`;
+      return;
+    } finally {
+      this.qualityBusy = false;
+    }
+    this.refreshQuality();
+  }
+
+  /** Reflect the current tier in Settings and the showroom status chip. */
+  refreshQuality(): void {
+    const cur = this.h.getQuality();
+    for (const [name, b] of this.qualityButtons) {
+      const on = name === cur;
+      b.classList.toggle('is-selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    this.qualityNote.textContent = `${TIER_LABEL[cur]}: ${describeTier(cur)}`;
+    this.qualityChip.replaceChildren(el('span', 'chip__label', 'Graphics: '), document.createTextNode(TIER_LABEL[cur]));
   }
 
   private buildSoon(): void {
@@ -195,8 +400,7 @@ export class AppUI {
   splashReady(): Promise<'loaded' | 'failed'> {
     const img = this.splashImg;
     const done = (ok: boolean): 'loaded' | 'failed' => {
-      if (ok) img.classList.add('is-loaded');
-      else {
+      if (!ok) {
         img.hidden = true;
         this.splashFallback.hidden = false;
       }
@@ -230,11 +434,39 @@ export class AppUI {
 
   // ---------- state ----------
 
-  /** Real progress from the start-up tasks. Never animated on its own. */
+  /** Names the task being worked on. The percentage comes from the LoadingMeter. */
   setProgress(p: StartupProgress): void {
-    this.progress.set(p.total > 0 ? p.done / p.total : 0);
     this.statusText.textContent = p.label;
-    this.countText.textContent = `${Math.min(p.done + (p.done < p.total ? 1 : 0), p.total)} / ${p.total}`;
+  }
+
+  /**
+   * Drive the percentage and bar from a LoadingMeter until it reports 100%. The DOM is touched only when the whole
+   * percent changes (at most 100 times); the bar's CSS transition smooths the movement. Resolves when finished.
+   */
+  runMeter(meter: LoadingMeter): Promise<void> {
+    cancelAnimationFrame(this.meterRaf);
+    let last = -1;
+    const paint = (pct: number): void => {
+      this.percentText.textContent = `${pct}%`;
+      this.progress.set(pct / 100);
+    };
+    return new Promise<void>((resolve) => {
+      const tick = (): void => {
+        if (this.disposed) return resolve();
+        const pct = meter.percent(performance.now());
+        if (pct !== last) {
+          last = pct;
+          paint(pct);
+        }
+        if (pct >= 100) return resolve();
+        this.meterRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    });
+  }
+
+  cancelMeter(): void {
+    cancelAnimationFrame(this.meterRaf);
   }
 
   setSlowNotice(on: boolean): void {
@@ -245,7 +477,9 @@ export class AppUI {
     this.errorText.textContent = message;
   }
 
-  showToast(text: string): void {
+  showToast(text: string, where: 'menu' | 'garage' = 'menu'): void {
+    const host = this.screens.get(where);
+    if (host && this.toast.parentElement !== host) host.append(this.toast);
     this.toast.textContent = text;
     this.toast.classList.add('is-shown');
     if (this.toastTimer) clearTimeout(this.toastTimer);
@@ -288,16 +522,20 @@ export class AppUI {
     const next = this.screens.get(to);
     if (!next) return;
     next.inert = false;
-    if (to === 'menu') this.applyLayout();
+    if (to === 'menu' || to === 'garage') this.applyLayout();
+    if (to === 'settings') this.refreshQuality();
+    if (to === 'garage') this.refreshGarage();
     // One frame so the browser has applied the hidden state before the fade starts.
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     next.classList.add('is-active');
-    if (to === 'coming-soon' || to === 'error' || to === 'menu') this.focusFirst(next);
+    if (to === 'coming-soon' || to === 'error' || to === 'menu' || to === 'garage' || to === 'settings') this.focusFirst(next);
     await this.wait(FADE_MS);
   }
 
   private focusFirst(screen: HTMLElement): void {
-    const b = screen.querySelector<HTMLElement>('.ui-btn--primary, .ui-btn');
+    // Move focus only for keyboard users. A tap or click should not leave a focus ring on a button.
+    if (!this.keyboardMode) return;
+    const b = screen.querySelector<HTMLElement>('.ui-btn--primary') ?? screen.querySelector<HTMLElement>('.ui-btn, .ui-tile');
     if (b) b.focus({ preventScroll: true });
   }
 
@@ -323,19 +561,24 @@ export class AppUI {
   }
 
   applyLayout(): void {
-    const l = computeMenuLayout(window.innerWidth, window.innerHeight);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const l = computeMenuLayout(w, h);
+    const r = computeShowroomLayout(w, h);
     const st = this.root.style;
     st.setProperty('--menu-pad', `${l.pad}px`);
     st.setProperty('--menu-gap', `${l.gap}px`);
-    st.setProperty('--menu-logo', `${l.logo}px`);
     st.setProperty('--menu-btn-h', `${l.buttonH}px`);
     st.setProperty('--menu-primary-h', `${l.primaryH}px`);
     st.setProperty('--menu-font', `${l.font}px`);
-    st.setProperty('--menu-col', `${l.column}px`);
-    // The logo slot is removed when there is no room for it, rather than overlapping the buttons.
-    for (const lg of this.logos) if (lg.classList.contains('menu__logo')) lg.style.display = l.logo < 48 ? 'none' : '';
-    if (!this.lastLayout || this.lastLayout.stageShift !== l.stageShift) this.h.onLayout(l);
-    this.lastLayout = l;
+    st.setProperty('--bar-h', `${r.bar}px`);
+    st.setProperty('--tile', `${r.tile}px`);
+    st.setProperty('--play-w', `${r.playW}px`);
+    st.setProperty('--garage-w', `${r.garageW}px`);
+    st.setProperty('--garage-panel', `${r.garagePanelW}px`);
+    const changed = !this.layout || this.layout.garageShift !== r.garageShift;
+    this.layout = r;
+    if (changed) this.h.onLayout(r);
   }
 
   dispose(): void {
@@ -346,6 +589,6 @@ export class AppUI {
     this.timers.clear();
     if (this.toastTimer) clearTimeout(this.toastTimer);
     if (this.layoutRaf) cancelAnimationFrame(this.layoutRaf);
+    cancelAnimationFrame(this.meterRaf);
   }
-
 }
