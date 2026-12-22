@@ -21,6 +21,7 @@ import { browserStorage, loadBest, saveBest } from './save/best-score';
 import { AppUI } from './ui/app-ui';
 import { ScreenFlow, type FeatureId, type ScreenId } from './ui/flow';
 import { button } from './ui/components';
+import { OrientationGate, needsLandscape, tryLockLandscape } from './app/orientation';
 import { StartupError, runStartup, type StartupTask } from './app/startup';
 
 const PHYSICS_HZ = 60;
@@ -368,6 +369,7 @@ async function boot(root: HTMLElement): Promise<void> {
       if (rest > 0) await new Promise<void>((r) => setTimeout(r, rest));
       clearTimeout(slow);
       ui.setSlowNotice(false);
+      await gate.landscape(); // never open the menu in portrait
       await goMenu();
     } catch (e) {
       clearTimeout(slow);
@@ -389,6 +391,31 @@ async function boot(root: HTMLElement): Promise<void> {
     startDrive,
   };
 
+  // Orientation: on a phone held in portrait, nothing of the start-up may run its clock until the device is landscape,
+  // otherwise the splash and loading would finish behind the rotate prompt. Try the lock where a browser may allow it.
+  const gate = new OrientationGate(() => needsLandscape(window.innerWidth, window.innerHeight));
+  const recheck = (): void => gate.check();
+  window.addEventListener('resize', recheck);
+  window.addEventListener('orientationchange', recheck);
+  if (matchMedia('(pointer: coarse)').matches) {
+    void tryLockLandscape(screen.orientation); // usually refused outside fullscreen or an installed app; that is fine
+    // A tap on the rotate prompt is a user gesture, so try fullscreen (which is what lets Chrome on Android lock) once.
+    document.getElementById('rotate')?.addEventListener('pointerdown', () => {
+      if (gate.isPortrait) void toggleFullscreen();
+    });
+  }
+  (window as unknown as { griplineGate: OrientationGate }).griplineGate = gate;
+  if (gate.isPortrait) {
+    await gate.landscape();
+    // Replay the fade-in so the player sees the splash from its start, in landscape.
+    const img = root.querySelector<HTMLElement>('.splash__img');
+    if (img) {
+      img.style.animation = 'none';
+      void img.offsetWidth;
+      img.style.animation = '';
+    }
+  }
+
   // Splash: the picture is shown for SPLASH_MS (skippable after SKIP_AFTER_MS). If the image is missing, skip it at once.
   const splash = await ui.splashReady();
   if (splash === 'loaded') {
@@ -405,6 +432,7 @@ async function boot(root: HTMLElement): Promise<void> {
       };
     });
   }
+  await gate.landscape(); // rotated back to portrait during the splash: hold here, do not restart it
   await loadAndEnter();
 }
 
