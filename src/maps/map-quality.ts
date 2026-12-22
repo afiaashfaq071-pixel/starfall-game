@@ -22,3 +22,15 @@ export function resolveMapQuality(def: MapDefinition, tier: QualityTier): Effect
     environmentEffects: o.environmentEffects ?? tier.environmentEffects,
   };
 }
+
+/** The tier's own budget with no map override, for screens that are not a map (the main menu). */
+export function tierQuality(tier: QualityTier): EffectiveQuality {
+  return {
+    drawDistance: tier.drawDistance,
+    visibilityScale: tier.visibilityScale,
+    shadowQuality: tier.shadowQuality,
+    particleScale: tier.particleScale,
+    textureMaxSize: tier.textureMaxSize,
+    environmentEffects: tier.environmentEffects,
+  };
+}

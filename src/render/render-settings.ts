@@ -16,7 +16,7 @@ export interface RenderSettings {
   shadowExtent: number;
 }
 
-export function renderSettings(def: MapDefinition, q: EffectiveQuality): RenderSettings {
+export function renderSettings(def: Pick<MapDefinition, 'sky'>, q: EffectiveQuality): RenderSettings {
   const cameraFar = q.drawDistance;
   // A longer far plane needs a longer near plane or distant flat surfaces (grid on ground) flicker from depth precision.
   const cameraNear = Math.max(0.3, (0.3 * cameraFar) / 400);

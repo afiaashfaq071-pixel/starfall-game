@@ -6,10 +6,11 @@ import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
 import { CarView } from './car-view';
 import type { SceneHost } from '../maps/runtime';
-import type { EffectiveQuality } from '../maps/map-quality';
+import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
 import type { MapEnvironmentRuntime } from '../maps/world';
 import { renderSettings, type RenderSettings } from './render-settings';
+import { MENU_CAMERA, MENU_ENV, MenuStage } from './menu-stage';
 
 export interface RenderEvents {
   onContextLost(): void;
@@ -44,6 +45,10 @@ export class RenderView {
   private lastCur: VehicleState | null = null;
   private lastAlpha = 0;
   private sizeKey = '';
+  // Main-menu showroom. Non-null only while the menu is shown.
+  private menu: MenuStage | null = null;
+  private menuTime = 0;
+  private menuShift = 0;
   private readonly observer: ResizeObserver;
   /** ?cam=top: a high overhead view for checking skid marks and arena layout. Debug only. */
   private readonly topView = new URLSearchParams(window.location.search).get('cam') === 'top';
@@ -103,7 +108,7 @@ export class RenderView {
   }
 
   /** Apply a map's sky, fog, lighting, draw distance and shadows. Mutates existing objects, so nothing is allocated per frame. */
-  applyEnvironment(def: MapDefinition, quality: EffectiveQuality): void {
+  applyEnvironment(def: Pick<MapDefinition, 'sky' | 'lighting'>, quality: EffectiveQuality): void {
     const { sky, lighting } = def;
     const rs = renderSettings(def, quality);
     this.settings = rs;
@@ -172,7 +177,63 @@ export class RenderView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // The canvas is now blank until the next scheduled frame (up to 33 ms at 30 FPS). Draw again straight away.
-    if (this.lastPrev && this.lastCur && !this.renderer.getContext().isContextLost()) this.draw(this.lastPrev, this.lastCur, this.lastAlpha, 0);
+    if (this.menu) {
+      this.applyMenuOffset();
+      if (!this.renderer.getContext().isContextLost()) this.drawMenu(0);
+    } else if (this.lastPrev && this.lastCur && !this.renderer.getContext().isContextLost()) this.draw(this.lastPrev, this.lastCur, this.lastAlpha, 0);
+  }
+
+  // ---------- main menu showroom ----------
+
+  get inMenu(): boolean {
+    return this.menu !== null;
+  }
+
+  /** Show the showroom: dark stage, placeholder car on a turntable, fixed 3/4 camera. Call only when no map is loaded. */
+  enterMenu(): void {
+    if (this.menu) return;
+    this.menu = new MenuStage(this.scene, this.tier.name);
+    this.menuTime = 0;
+    if (this.fxView) this.fxView.setSuspended(true);
+    this.applyEnvironment(MENU_ENV, tierQuality(this.tier));
+    this.camera.fov = MENU_CAMERA.fov;
+    this.camera.updateProjectionMatrix();
+    this.applyMenuOffset();
+    this.drawMenu(0);
+  }
+
+  /** Remove the showroom and give the camera back to the game. */
+  exitMenu(): void {
+    if (!this.menu) return;
+    this.menu.dispose();
+    this.menu = null;
+    if (this.fxView) this.fxView.setSuspended(false);
+    this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+    this.car.set(0, 0, 0, 0);
+  }
+
+  /** Shift the 3D view to the right by this many CSS pixels so the car sits beside the menu column. */
+  setMenuShift(px: number): void {
+    if (px === this.menuShift) return;
+    this.menuShift = px;
+    if (this.menu) this.applyMenuOffset();
+  }
+
+  private applyMenuOffset(): void {
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    this.camera.setViewOffset(w, h, -this.menuShift, 0, w, h);
+  }
+
+  /** One showroom frame: the car turns slowly. frameMs is the time since the last frame. */
+  drawMenu(frameMs: number): void {
+    if (!this.menu) return;
+    this.menuTime += Math.min(frameMs, 100) / 1000;
+    this.car.set(0, 0, this.menuTime * 0.35 + 0.6, 0);
+    this.camera.position.set(MENU_CAMERA.x, MENU_CAMERA.y, MENU_CAMERA.z);
+    this.camera.lookAt(0, MENU_CAMERA.lookY, 0);
+    this.renderer.render(this.scene, this.camera);
   }
 
   bufferSize(): { w: number; h: number; dpr: number } {

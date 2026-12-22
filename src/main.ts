@@ -1,4 +1,5 @@
 import './style.css';
+import './ui/ui.css';
 import { GameLoop } from './core/loop';
 import { FixedStepper } from './core/stepper';
 import { PerfStats } from './core/stats';
@@ -17,6 +18,10 @@ import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
+import { AppUI } from './ui/app-ui';
+import { ScreenFlow, type FeatureId, type ScreenId } from './ui/flow';
+import { button } from './ui/components';
+import { StartupError, runStartup, type StartupTask } from './app/startup';
 
 const PHYSICS_HZ = 60;
 
@@ -37,9 +42,25 @@ function heapMB(): number | null {
   return m ? m.usedJSHeapSize / (1024 * 1024) : null;
 }
 
-function start(): void {
+type Mode = 'none' | 'menu' | 'game';
+
+/** What the front end needs from the game engine. */
+interface App {
+  readonly view: RenderView;
+  mode(): Mode;
+  /** Show the 3D showroom and start drawing it. Unloads any map. */
+  enterMenu(): void;
+  /** Load a map and switch to driving. Rejects (leaving the menu as it was) if the map fails to load. */
+  enterGame(id: string): Promise<void>;
+}
+
+/**
+ * Builds the engine: renderer, map runtime, input, game, HUD, loop. It does not start drawing. The loop starts
+ * from enterMenu() or enterGame(). Throws if WebGL cannot start.
+ */
+function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
   let tier = resolveTier(window.location.search);
-  let mapReady = false; // the loop must not run before the first map is in place
+  let mode: Mode = 'none'; // the loop must not run before the menu or a map is in place
 
   let view: RenderView;
   let loop: GameLoop;
@@ -51,22 +72,18 @@ function start(): void {
       },
       onContextRestored: () => {
         hideBanner();
-        if (mapReady) loop.start();
+        if (mode !== 'none') loop.start();
       },
     });
   } catch {
-    showBanner('This browser could not start WebGL, so GRIPLINE cannot run here. Try Chrome or Edge, and check that hardware acceleration is on.');
-    return;
+    throw new Error('This browser could not start WebGL, so GRIPLINE cannot run here. Try Chrome or Edge, and check that hardware acceleration is on.');
   }
 
   const runtime = new MapRuntime(view.sceneHost, loadContent, tier, {
     onEnvironment: (def, quality) => view.applyEnvironment(def, quality),
     onUnload: () => view.setMapEnvironment(null),
   });
-  const requestedMap = new URLSearchParams(window.location.search).get('map');
-  const mapId = requestedMap && findMap(requestedMap) ? requestedMap : 'test-arena';
-  const mapNote = requestedMap && !findMap(requestedMap) ? `  (unknown map "${requestedMap}", using test-arena)` : '';
-  if (mapNote) console.warn(`GRIPLINE:${mapNote}`);
+  const mapNote = unknownMapNote;
 
   const input = new InputManager();
   input.add(new KeyboardSource());
@@ -144,6 +161,7 @@ function start(): void {
   loop = new GameLoop(
     {
       update(dt) {
+        if (mode !== 'game') return;
         const wasPaused = game.paused;
         game.update(dt, input.poll());
         if (game.score.best > savedBest && game.score.state === 'banked') {
@@ -156,6 +174,10 @@ function start(): void {
         }
       },
       render(alpha, frameMs, steps, dropped) {
+        if (mode === 'menu') {
+          view.drawMenu(frameMs);
+          return;
+        }
         const t0 = performance.now();
         if (game.resetCount !== seenResets) {
           seenResets = game.resetCount;
@@ -219,14 +241,191 @@ function start(): void {
     },
   };
 
-  // The loop starts once the first map is in place. On failure the player gets a clear message instead of a blank screen.
-  loadMap(mapId).then(
-    () => {
-      mapReady = true;
-      loop.start();
+  if (opts.onMenuRequest) {
+    const menuBtn = button({ label: 'Menu', kind: 'secondary', small: true, onClick: opts.onMenuRequest });
+    menuBtn.id = 'menu-btn';
+    document.body.append(menuBtn);
+  }
+
+  return {
+    view,
+    mode: () => mode,
+    enterMenu(): void {
+      mode = 'none';
+      hideBanner();
+      game.paused = false;
+      runtime.unload();
+      view.enterMenu();
+      mode = 'menu';
+      if (!loop.isRunning) loop.start();
     },
-    (e: unknown) => showBanner(`Could not load the map: ${e instanceof Error ? e.message : String(e)}`),
-  );
+    async enterGame(id: string): Promise<void> {
+      // The showroom keeps drawing until the map is ready, so there is no blank frame in between.
+      await loadMap(id);
+      view.exitMenu();
+      game.paused = false;
+      view.snapCamera(game.state);
+      mode = 'game';
+      if (!loop.isRunning) loop.start();
+    },
+  };
+}
+
+const unknownMap = ((): string | null => {
+  const r = new URLSearchParams(window.location.search).get('map');
+  return r && !findMap(r) ? r : null;
+})();
+const unknownMapNote = unknownMap ? `  (unknown map "${unknownMap}", using test-arena)` : '';
+if (unknownMapNote) console.warn(`GRIPLINE:${unknownMapNote}`);
+
+/** ?map=<id> or ?skipmenu=1 go straight into driving, as before the menu existed. Used for device test links. */
+function directMapId(): string | null {
+  const q = new URLSearchParams(window.location.search);
+  const r = q.get('map');
+  if (r) return findMap(r) ? r : 'test-arena';
+  return q.get('skipmenu') === '1' ? 'test-arena' : null;
+}
+
+const SPLASH_MS = 2000; // brand display time. The player can skip after SKIP_AFTER_MS.
+const SPLASH_SKIP_AFTER_MS = 600;
+const LOADING_MIN_MS = 500; // only so the loading screen does not flash for one frame; progress itself is real
+const SLOW_NOTICE_MS = 15000;
+
+async function boot(root: HTMLElement): Promise<void> {
+  const flow = new ScreenFlow((next) => {
+    document.body.dataset.screen = next.screen;
+  });
+  document.body.dataset.screen = 'splash';
+  let app: App | null = null;
+  let shift = 0;
+  let skipSplash: (() => void) | null = null;
+
+  const ui = new AppUI(root, {
+    onSplashSkip: () => skipSplash?.(),
+    onPlay: () => void go('coming-soon', 'play'),
+    onFeature: (f) => void go('coming-soon', f),
+    onBack: () => void go('menu', null, () => app?.enterMenu()),
+    onTestDrive: () => void startDrive(),
+    onRetry: () => void loadAndEnter(),
+    onFullscreen: () => void toggleFullscreen(),
+    onLayout: (l) => {
+      shift = l.stageShift;
+      app?.view.setMenuShift(shift);
+    },
+  });
+
+  /** One screen change. Refused (returns false) while another is in progress or when the move is not allowed. */
+  async function go(to: ScreenId, feature: FeatureId | null = null, before?: () => void | Promise<void>): Promise<boolean> {
+    const t = flow.begin(to, feature);
+    if (!t) return false;
+    try {
+      await before?.();
+      await ui.show(to, feature);
+    } catch (e) {
+      flow.cancel(t);
+      throw e;
+    }
+    return flow.complete(t);
+  }
+
+  async function startDrive(): Promise<void> {
+    try {
+      await go('game', null, () => app?.enterGame('test-arena'));
+    } catch (e) {
+      ui.showToast(`Could not start: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  const goMenu = (): Promise<boolean> => go('menu', null, () => app?.enterMenu());
+
+  const tasks: StartupTask[] = [
+    {
+      label: 'Starting graphics',
+      run: async () => {
+        app ??= buildApp({ onMenuRequest: () => void goMenu() });
+        app.view.setMenuShift(shift);
+      },
+    },
+    { label: 'Loading logo', optional: true, run: () => ui.loadLogo() },
+    {
+      label: 'Preparing showroom',
+      run: async () => {
+        // Draw the showroom once so shaders are compiled before the player sees it, then remove it again.
+        app?.view.enterMenu();
+        app?.view.exitMenu();
+      },
+    },
+    { label: 'Loading game content', run: async () => void (await loadContent('test-arena')) },
+  ];
+
+  async function loadAndEnter(): Promise<void> {
+    if (!(await go('loading'))) return;
+    const t0 = performance.now();
+    const slow = setTimeout(() => ui.setSlowNotice(true), SLOW_NOTICE_MS);
+    try {
+      await runStartup(tasks, (p) => ui.setProgress(p));
+      const rest = LOADING_MIN_MS - (performance.now() - t0);
+      if (rest > 0) await new Promise<void>((r) => setTimeout(r, rest));
+      clearTimeout(slow);
+      ui.setSlowNotice(false);
+      await goMenu();
+    } catch (e) {
+      clearTimeout(slow);
+      ui.setSlowNotice(false);
+      const msg = e instanceof StartupError ? (e.timedOut ? `${e.message}. Check your connection and try again.` : e.message) : e instanceof Error ? e.message : String(e);
+      console.error('GRIPLINE start-up failed:', e);
+      ui.setError(msg);
+      await go('error');
+    }
+  }
+
+  (window as unknown as { griplineUi: unknown }).griplineUi = {
+    screen: () => flow.screen,
+    busy: () => flow.busy,
+    refused: () => flow.refused,
+    activeScreens: () => ui.activeCount(),
+    mode: () => app?.mode() ?? 'none',
+    go: (to: ScreenId, f: FeatureId | null = null) => go(to, f),
+    startDrive,
+  };
+
+  // Splash: the picture is shown for SPLASH_MS (skippable after SKIP_AFTER_MS). If the image is missing, skip it at once.
+  const splash = await ui.splashReady();
+  if (splash === 'loaded') {
+    await new Promise<void>((resolve) => {
+      const t0 = performance.now();
+      const finish = (): void => {
+        clearTimeout(timer);
+        skipSplash = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, SPLASH_MS);
+      skipSplash = () => {
+        if (performance.now() - t0 >= SPLASH_SKIP_AFTER_MS) finish();
+      };
+    });
+  }
+  await loadAndEnter();
+}
+
+function start(): void {
+  (window as unknown as { __griplineBooted: boolean }).__griplineBooted = true; // lets the watchdog in index.html stand down
+  const root = document.getElementById('ui') as HTMLElement;
+  const direct = directMapId();
+  if (direct) {
+    root.remove();
+    document.body.dataset.screen = 'game';
+    let app: App;
+    try {
+      app = buildApp();
+    } catch (e) {
+      showBanner(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    app.enterGame(direct).catch((e: unknown) => showBanner(`Could not load the map: ${e instanceof Error ? e.message : String(e)}`));
+    return;
+  }
+  void boot(root);
 }
 
 start();

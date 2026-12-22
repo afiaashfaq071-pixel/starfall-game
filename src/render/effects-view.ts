@@ -64,8 +64,19 @@ export class EffectsView {
     scene.add(this.skidMesh);
   }
 
+  /** Hide smoke and skid marks without clearing them, for example while the main menu is shown. */
+  private suspended = false;
+
+  setSuspended(on: boolean): void {
+    this.suspended = on;
+    if (on) {
+      this.smokeMesh.visible = false;
+      this.skidMesh.visible = false;
+    }
+  }
+
   update(camera: PerspectiveCamera): void {
-    const on = this.fx.enabled;
+    const on = this.fx.enabled && !this.suspended;
     this.smokeMesh.visible = on;
     this.skidMesh.visible = on;
     if (!on) return;
