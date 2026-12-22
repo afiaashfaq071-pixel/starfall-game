@@ -41,12 +41,10 @@ export class OrientationGate {
 
 export type LockResult = { ok: true } | { ok: false; reason: string };
 
-interface LockableOrientation {
-  lock?: (o: 'landscape') => Promise<void>;
-}
-
 /** Try the Screen Orientation lock. Never throws; a refusal (not fullscreen, no gesture, unsupported) is reported as a result. */
-export async function tryLockLandscape(orientation: LockableOrientation | undefined | null): Promise<LockResult> {
+export async function tryLockLandscape(screenOrientation: unknown): Promise<LockResult> {
+  // Typed as unknown because the DOM typings for ScreenOrientation differ between TypeScript versions.
+  const orientation = screenOrientation as { lock?: (o: 'landscape') => Promise<void> } | undefined | null;
   if (!orientation || typeof orientation.lock !== 'function') return { ok: false, reason: 'unsupported' };
   try {
     await orientation.lock('landscape');
