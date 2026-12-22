@@ -21,6 +21,7 @@ import { browserStorage, loadBest, saveBest } from './save/best-score';
 import { AppUI } from './ui/app-ui';
 import { ScreenFlow, type FeatureId, type ScreenId } from './ui/flow';
 import { button } from './ui/components';
+import { installRotateTestButton } from './app/rotate-test-button'; // TEMPORARY test button
 import { OrientationGate, needsLandscape, tryLockLandscape } from './app/orientation';
 import { StartupError, runStartup, type StartupTask } from './app/startup';
 
@@ -400,9 +401,12 @@ async function boot(root: HTMLElement): Promise<void> {
   if (matchMedia('(pointer: coarse)').matches) {
     void tryLockLandscape(screen.orientation); // usually refused outside fullscreen or an installed app; that is fine
     // A tap on the rotate prompt is a user gesture, so try fullscreen (which is what lets Chrome on Android lock) once.
-    document.getElementById('rotate')?.addEventListener('pointerdown', () => {
+    document.getElementById('rotate')?.addEventListener('pointerdown', (e) => {
+      if ((e.target as Element).closest('#rotate-test-btn')) return; // TEMPORARY: the test button runs its own attempt
       if (gate.isPortrait) void toggleFullscreen();
     });
+    const rotatePrompt = document.getElementById('rotate');
+    if (rotatePrompt) installRotateTestButton(rotatePrompt); // TEMPORARY test button, remove before release
   }
   (window as unknown as { griplineGate: OrientationGate }).griplineGate = gate;
   if (gate.isPortrait) {
