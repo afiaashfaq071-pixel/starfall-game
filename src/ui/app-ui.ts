@@ -5,6 +5,8 @@ import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from '.
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
 import { CAR_CATALOG, CarSelection } from '../game/cars';
+import { SelectScreens } from './select-screens';
+import type { ModeId } from '../game/modes';
 import { TIERS, TIER_NAMES, type TierName } from '../quality';
 
 export const FADE_MS = 260;
@@ -15,7 +17,12 @@ export interface UiHandlers {
   onPlay(): void;
   onFeature(f: FeatureId): void;
   /** Open a real screen (garage or settings) from the showroom. */
-  onNavigate(to: 'garage' | 'settings'): void;
+  onNavigate(to: 'garage' | 'settings' | 'modes'): void;
+  /** Game mode chosen: open the screen for it. */
+  onOpenMode(id: ModeId): void;
+  onContinueMap(): void;
+  /** Load the chosen map and enter it. Rejects when loading fails. */
+  onStartMap(mapId: string): Promise<void>;
   onBack(): void;
   onTestDrive(): void;
   onRetry(): void;
@@ -90,6 +97,7 @@ export class AppUI {
   private layout: ShowroomLayout | null = null;
   private qualityBusy = false;
   private keyboardMode = false;
+  readonly select: SelectScreens;
 
   constructor(
     private readonly root: HTMLElement,
@@ -109,6 +117,18 @@ export class AppUI {
     this.buildSettings();
     this.buildSoon();
     this.buildError();
+    this.select = new SelectScreens({
+      onBack: () => this.h.onBack(),
+      onOpenMode: (id) => this.h.onOpenMode(id),
+      onContinueMap: () => this.h.onContinueMap(),
+      onStartMap: (id) => this.h.onStartMap(id),
+      onNotice: (t) => this.showToast(t, this.current),
+    });
+    this.screens.set('modes', this.select.modes);
+    this.screens.set('maps', this.select.maps);
+    this.screens.set('levels', this.select.levels);
+    this.screens.set('challenges', this.select.challenges);
+    this.screens.set('confirm', this.select.confirm);
     for (const [id, s] of this.screens) {
       s.dataset.screen = id;
       if (s.parentElement !== root) root.append(s);
@@ -477,7 +497,7 @@ export class AppUI {
     this.errorText.textContent = message;
   }
 
-  showToast(text: string, where: 'menu' | 'garage' = 'menu'): void {
+  showToast(text: string, where: ScreenId = 'menu'): void {
     const host = this.screens.get(where);
     if (host && this.toast.parentElement !== host) host.append(this.toast);
     this.toast.textContent = text;
@@ -524,11 +544,14 @@ export class AppUI {
     next.inert = false;
     if (to === 'menu' || to === 'garage') this.applyLayout();
     if (to === 'settings') this.refreshQuality();
+    if (to === 'modes') this.select.refreshModes();
+    if (to === 'maps') this.select.showMaps();
+    if (to === 'confirm') this.select.showConfirm();
     if (to === 'garage') this.refreshGarage();
     // One frame so the browser has applied the hidden state before the fade starts.
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     next.classList.add('is-active');
-    if (to === 'coming-soon' || to === 'error' || to === 'menu' || to === 'garage' || to === 'settings') this.focusFirst(next);
+    if (to !== 'splash' && to !== 'loading') this.focusFirst(next);
     await this.wait(FADE_MS);
   }
 

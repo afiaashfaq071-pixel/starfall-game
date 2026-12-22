@@ -288,7 +288,8 @@
 /* The canvas shows through: the 3D showroom is the background. Panels sit around the edges so the car stays clear in the middle. */
 .menu,
 .garage,
-.settings {
+.settings,
+.sel {
   --edge: max(var(--menu-pad), 10px);
 }
 .menu {
@@ -717,6 +718,277 @@
   flex-wrap: wrap;
 }
 
+
+/* ---------- P1.5: game mode, map, level, challenge and confirmation screens ---------- */
+.sel {
+  background: rgba(0, 0, 0, 0.84); /* the showroom stays faintly visible behind, so the screen feels part of it */
+}
+.sel__body {
+  position: absolute;
+  top: calc(var(--edge) + var(--menu-btn-h) + var(--menu-gap) + env(safe-area-inset-top, 0px));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+  left: calc(var(--edge) + env(safe-area-inset-left, 0px));
+  right: calc(var(--edge) + env(safe-area-inset-right, 0px));
+  display: flex;
+  gap: var(--menu-gap);
+  min-height: 0;
+}
+.sel__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: auto;
+}
+.sel__info {
+  flex: 0 0 clamp(190px, 27vw, 320px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  padding: clamp(10px, 2.4vmin, 20px);
+}
+.sel__info > * {
+  flex-shrink: 0;
+}
+.sel__info-title {
+  margin: 0;
+}
+.sel__info-text {
+  margin: 0;
+  font-size: clamp(11px, 1.9vmin, 14px);
+}
+.sel__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.sel__fact {
+  display: flex;
+  flex-direction: column;
+  font-size: clamp(10px, 1.7vmin, 12px);
+  border-top: 1px solid var(--c-line);
+  padding-top: 3px;
+}
+.sel__fact-k {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--c-silver-dim);
+  font-size: 9px;
+}
+.sel__fact-v {
+  color: var(--c-white);
+}
+.sel__go {
+  margin-top: auto;
+  flex-shrink: 0;
+  align-self: stretch;
+  min-height: var(--menu-primary-h);
+}
+.sel__go.is-disabled {
+  opacity: 0.4;
+}
+.sel__status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 12px;
+}
+.sel__row {
+  display: flex;
+  gap: var(--menu-gap);
+  align-items: stretch;
+  justify-content: safe center;
+  width: 100%;
+  overflow-x: auto;
+  padding: 4px;
+  scroll-snap-type: x proximity;
+}
+.sel-card {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 100px;
+  max-width: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 8px;
+  box-sizing: border-box;
+  background: var(--c-graphite);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  color: var(--c-silver);
+  font-family: var(--font-ui);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  scroll-snap-align: center;
+  height: clamp(150px, 46vh, 270px);
+}
+.sel-card--map {
+  min-width: 120px;
+  max-width: 240px;
+}
+.sel-card__art {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  background: linear-gradient(180deg, var(--c-ink), var(--c-black));
+  border-bottom: 2px solid var(--c-line);
+  color: var(--c-silver);
+}
+.sel-card__art .ui-icon {
+  width: clamp(28px, 7vh, 52px);
+  height: auto;
+}
+.sel-card__name {
+  font-size: clamp(10px, 1.8vmin, 13px);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+  color: var(--c-white);
+}
+.sel-card__state {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--c-silver-dim);
+}
+.sel-card.is-selected,
+.sel-slot.is-selected {
+  border-color: var(--c-red-hot);
+  box-shadow: 0 0 0 2px var(--c-red-hot), inset 0 -3px 0 var(--c-red);
+}
+.sel-card.is-selected .sel-card__state {
+  color: var(--c-red-hot);
+}
+.sel-card:focus-visible,
+.sel-slot:focus-visible {
+  outline: 2px solid var(--c-white);
+  outline-offset: 2px;
+}
+.sel__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(44px, 8vw, 64px), 1fr));
+  gap: 8px;
+  align-content: start;
+  width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 4px;
+}
+.sel__grid--wide {
+  grid-template-columns: repeat(auto-fill, minmax(clamp(64px, 11vw, 96px), 1fr));
+}
+.sel-slot {
+  appearance: none;
+  min-height: 44px;
+  aspect-ratio: 1 / 0.8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: var(--c-graphite);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  color: var(--c-white);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sel-slot__num {
+  font-size: 15px;
+  font-weight: 800;
+}
+.sel-slot.is-locked {
+  border-style: dashed;
+  color: var(--c-silver-dim);
+}
+.sel-slot .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.sel-slot__diff {
+  display: flex;
+  gap: 2px;
+}
+.sel-slot__diff i {
+  width: 8px;
+  height: 4px;
+  background: var(--c-line);
+}
+
+/* original map previews drawn from each map's own sky, ground and weather colours */
+.map-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--pv-sky), var(--pv-horizon) 62%);
+  border-bottom: 2px solid var(--c-line);
+}
+.map-preview__ridge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 30%;
+  height: 28%;
+  background: var(--pv-ridge);
+  clip-path: polygon(0 100%, 0 70%, 14% 30%, 26% 62%, 40% 10%, 55% 55%, 70% 25%, 84% 60%, 100% 35%, 100% 100%);
+}
+.map-preview__ground {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 32%;
+  background: linear-gradient(90deg, transparent 47%, rgba(255, 255, 255, 0.35) 47% 49%, transparent 49% 51%, rgba(255, 255, 255, 0.35) 51% 53%, transparent 53%), var(--pv-ground);
+}
+.map-preview__wx {
+  position: absolute;
+  inset: 0;
+}
+.map-preview--rain .map-preview__wx {
+  background: repeating-linear-gradient(105deg, rgba(220, 230, 240, 0.35) 0 1px, transparent 1px 9px);
+}
+.map-preview--snow .map-preview__wx {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.9) 1px, transparent 1.6px) 0 0 / 12px 12px;
+}
+.map-preview--cloudy .map-preview__wx {
+  background: linear-gradient(180deg, rgba(200, 205, 210, 0.3), transparent 50%);
+}
+.confirm__preview {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.confirm__art {
+  height: 100%;
+  border: 1px solid var(--c-line);
+}
+.sel__main--confirm {
+  align-items: stretch;
+}
+@media (max-width: 860px), (max-height: 450px) {
+  .sel-card {
+    gap: 4px;
+    padding: 6px;
+  }
+  .sel__info .menu__note {
+    display: none;
+  }
+}
+
 /* ---------- short landscape screens (phones) ---------- */
 @media (max-height: 450px) {
   .ui-title {
@@ -798,4 +1070,18 @@ body:not([data-screen='game']) #menu-btn {
   font-weight: 400;
   line-height: 1.5;
   color: var(--c-silver-dim);
+}
+
+/* P1.5: short phone screens keep the confirmation panel readable without scrolling */
+.sel__status:empty {
+  display: none;
+}
+@media (max-height: 450px) {
+  .sel--confirm .sel__info-text {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  .sel--confirm .sel__fact:nth-child(3) {
+    display: none; /* the placeholder-ground note is also shown on the map screen */
+  }
 }

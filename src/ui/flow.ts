@@ -6,7 +6,7 @@
  * rapid taps, double clicks and key repeat cannot start a second transition or show two screens at once.
  */
 
-export type ScreenId = 'splash' | 'loading' | 'error' | 'menu' | 'garage' | 'settings' | 'coming-soon' | 'game';
+export type ScreenId = 'splash' | 'loading' | 'error' | 'menu' | 'garage' | 'settings' | 'coming-soon' | 'modes' | 'maps' | 'levels' | 'challenges' | 'confirm' | 'game';
 export type FeatureId = 'play' | 'garage' | 'modification' | 'settings' | 'store' | 'challenges' | 'progress' | 'premium' | 'rewards';
 
 export interface FlowState {
@@ -25,7 +25,12 @@ const ALLOWED: Record<ScreenId, readonly ScreenId[]> = {
   splash: ['loading'],
   loading: ['menu', 'error', 'game'],
   error: ['loading'],
-  menu: ['coming-soon', 'game', 'garage', 'settings'],
+  menu: ['coming-soon', 'game', 'garage', 'settings', 'modes'],
+  modes: ['menu', 'maps', 'levels', 'challenges'],
+  maps: ['modes', 'confirm'],
+  levels: ['modes'],
+  challenges: ['modes'],
+  confirm: ['maps', 'game'],
   garage: ['menu', 'coming-soon'],
   settings: ['menu'],
   'coming-soon': ['menu', 'garage'],

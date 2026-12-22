@@ -21,6 +21,7 @@ import { browserStorage, loadBest, saveBest } from './save/best-score';
 import { loadQuality, saveQuality } from './save/settings';
 import { LoadingMeter } from './app/loading-meter';
 import { AppUI } from './ui/app-ui';
+import { getCategory } from './game/modes';
 import { ScreenFlow, type FeatureId, type ScreenId } from './ui/flow';
 import type { ShowroomLayout } from './ui/menu-layout';
 import { button } from './ui/components';
@@ -324,6 +325,7 @@ async function boot(root: HTMLElement): Promise<void> {
 
   let lay: ShowroomLayout | null = null;
   let softFrom: ScreenId = 'menu';
+  let failNextLoad = false; // test hook: makes the next map load fail once, to exercise recovery
   const savedTier = (): TierName => resolveTier(window.location.search, loadQuality(browserStorage())).name;
   /** Sideways shift of the 3D view: the garage moves the car left to make room for its panel. */
   const shiftFor = (screen: ScreenId): number | null => (screen === 'garage' ? (lay?.garageShift ?? 0) : screen === 'coming-soon' ? null : 0);
@@ -334,14 +336,33 @@ async function boot(root: HTMLElement): Promise<void> {
 
   const ui = new AppUI(root, {
     onSplashSkip: () => skipSplash?.(),
-    onPlay: () => void go('coming-soon', 'play'),
+    onPlay: () => void go('modes'),
     onFeature: (f) => {
       softFrom = flow.screen;
       void go('coming-soon', f);
     },
     onNavigate: (to) => void go(to),
+    onOpenMode: (id) => {
+      const kind = getCategory(id)?.kind;
+      void go(kind === 'levels' ? 'levels' : kind === 'challenges' ? 'challenges' : 'maps');
+    },
+    onContinueMap: () => void go('confirm'),
+    onStartMap: async (mapId) => {
+      // Throws when loading fails, so the confirmation screen can offer a retry. go() refuses while another move runs.
+      await go('game', null, () => {
+        if (failNextLoad) {
+          failNextLoad = false;
+          throw new Error('Simulated load failure (test hook)');
+        }
+        return app?.enterGame(mapId);
+      });
+    },
     onBack: () => {
-      const target: ScreenId = flow.screen === 'coming-soon' && softFrom === 'garage' ? 'garage' : 'menu';
+      const s = flow.screen;
+      if (s === 'confirm') return void go('maps');
+      if (s === 'maps' || s === 'levels' || s === 'challenges') return void go('modes');
+      if (s === 'modes') return void go('menu');
+      const target: ScreenId = s === 'coming-soon' && softFrom === 'garage' ? 'garage' : 'menu';
       void go(target, null, () => app?.enterMenu());
     },
     onTestDrive: () => void startDrive(),
@@ -437,6 +458,9 @@ async function boot(root: HTMLElement): Promise<void> {
     mode: () => app?.mode() ?? 'none',
     go: (to: ScreenId, f: FeatureId | null = null) => go(to, f),
     startDrive,
+    failNextLoad: () => {
+      failNextLoad = true;
+    },
   };
 
   // Orientation: on a phone held in portrait, nothing of the start-up may run its clock until the device is landscape,
