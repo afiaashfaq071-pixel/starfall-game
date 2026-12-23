@@ -186,15 +186,15 @@ body {
   font-size: 20px;
   font-weight: 700;
   min-height: 24px;
-  color: #ffcc4d;
+  color: var(--c-amber);
 }
 
 #hud[data-state='failed'] .chain {
-  color: #ff6a5c;
+  color: var(--c-red-hot, #e0202a);
 }
 
 #hud[data-state='banked'] .chain {
-  color: #7ee08a;
+  color: var(--c-green);
 }
 
 #hud .status {
@@ -208,28 +208,83 @@ body {
   opacity: 0.7;
 }
 
-#hud .bottom {
+#hud .angle {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.speedo {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
-  text-align: right;
+  width: clamp(130px, 22vh, 190px);
+  aspect-ratio: 1;
 }
-
-#hud .speed {
-  font-size: 44px;
+.speedo__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  text-shadow: none;
+}
+.speedo__face {
+  fill: rgba(0, 0, 0, 0.62);
+}
+.speedo__ring {
+  fill: none;
+  stroke: var(--c-silver, #c9cdd2);
+  stroke-width: 3;
+}
+.speedo__red {
+  fill: none;
+  stroke: var(--c-red, #c4161c);
+  stroke-width: 5;
+}
+.speedo__tick {
+  stroke: var(--c-silver-dim, #8a9099);
+  stroke-width: 1.5;
+}
+.speedo__tick--major {
+  stroke: var(--c-silver, #c9cdd2);
+  stroke-width: 3;
+}
+.speedo__num {
+  fill: var(--c-silver, #c9cdd2);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.speedo__digits {
+  fill: var(--c-white, #f1f2f4);
+  font-size: 34px;
   font-weight: 800;
-  line-height: 1;
+  text-anchor: middle;
 }
-
-#hud .speed::after {
-  content: ' km/h';
-  font-size: 14px;
-  font-weight: 600;
+.speedo__unit {
+  fill: var(--c-silver-dim, #8a9099);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-anchor: middle;
 }
-
-#hud .angle {
-  font-size: 18px;
-  opacity: 0.85;
+.speedo__needle {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transition: transform 110ms linear;
+}
+.speedo__hand {
+  stroke: var(--c-red-hot, #e0202a);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.speedo__hub {
+  fill: var(--c-graphite, #121316);
+  stroke: var(--c-silver, #c9cdd2);
+  stroke-width: 2.5;
 }
 
 #hud .hint {
@@ -252,17 +307,18 @@ body {
     display: none;
   }
 
-  /* The GAS button sits at the bottom right, so the speed readout moves to the free space between the pedals and the steering. */
-  #hud .bottom {
-    right: auto;
-    left: 50%;
-    transform: translateX(-50%);
-    text-align: center;
-    bottom: max(10px, env(safe-area-inset-bottom));
+  /* On touch screens the wheel (or arrows) sit bottom left and brake and gas bottom right, so the dial takes the free space just left of the brake button, clear of the car in the middle. */
+  .speedo {
+    right: calc(max(32px, env(safe-area-inset-right)) + 96px + 80px + 56px);
+    width: clamp(100px, 28vh, 128px);
+    bottom: max(18px, env(safe-area-inset-bottom));
   }
-
-  #hud .speed {
-    font-size: 36px;
+  @media (max-height: 420px) {
+    .speedo {
+      right: calc(max(32px, env(safe-area-inset-right)) + 84px + 70px + 40px);
+      width: clamp(92px, 28vh, 116px);
+      bottom: 18px;
+    }
   }
 }
 
@@ -284,27 +340,75 @@ body {
   box-sizing: border-box;
   text-align: center;
   white-space: pre;
+  line-height: 1;
   font-weight: 800;
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.14);
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-radius: 18px;
+  letter-spacing: 0.04em;
+  color: var(--c-silver, #c9cdd2);
+  background: rgba(0, 0, 0, 0.5);
+  border: 2px solid var(--c-silver-dim, #8a9099);
+  border-radius: 50%;
   pointer-events: none; /* the layer does the hit-testing, by rectangle */
-  font-size: 18px;
+  font-size: 14px;
   /* 32 px keeps buttons clear of Android edge-swipe gestures */
   --edge: max(32px, env(safe-area-inset-left));
+  --gap: 28px; /* clear space between neighbouring controls */
+  --bottom: 28px;
 }
 
 #touch .tbtn.down {
-  background: rgba(255, 255, 255, 0.38);
-  border-color: #fff;
+  background: var(--c-red, #c4161c);
+  border-color: var(--c-white, #f1f2f4);
+  color: var(--c-white, #f1f2f4);
 }
 
-#touch .steer {
-  bottom: 32px;
+/* accelerator and brake: same round style, slightly smaller than before (was 120 and 96) */
+#touch .accel {
+  bottom: var(--bottom);
+  right: max(32px, env(safe-area-inset-right));
   width: 96px;
   height: 96px;
-  font-size: 34px;
+  font-size: 17px;
+}
+
+#touch .brake {
+  bottom: var(--bottom);
+  right: calc(max(32px, env(safe-area-inset-right)) + 96px + var(--gap));
+  width: 80px;
+  height: 80px;
+  font-size: 13px;
+}
+
+/* layout 1: steering wheel */
+#touch .wheel {
+  bottom: var(--bottom);
+  left: var(--edge);
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+}
+
+#touch .wheel .wheel__svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(var(--wheel-turn, 0deg));
+  transition: transform 60ms linear;
+}
+
+#touch .wheel .wheel__mark {
+  fill: var(--c-red, #c4161c);
+}
+
+#touch .wheel.down {
+  background: rgba(0, 0, 0, 0.5);
+  border-color: var(--c-white, #f1f2f4);
+  color: var(--c-white, #f1f2f4);
+}
+
+/* layout 2: left and right buttons */
+#touch .steer {
+  bottom: var(--bottom);
+  width: 80px;
+  height: 80px;
 }
 
 #touch .steer.left {
@@ -312,32 +416,17 @@ body {
 }
 
 #touch .steer.right {
-  left: calc(var(--edge) + 112px);
+  left: calc(var(--edge) + 80px + var(--gap));
 }
 
-#touch .accel {
-  bottom: 32px;
-  right: max(32px, env(safe-area-inset-right));
-  width: 120px;
-  height: 120px;
-  border-radius: 60px;
-  font-size: 22px;
+#touch .tbtn__chev {
+  width: 36px;
+  height: 36px;
 }
 
-#touch .brake {
-  bottom: 32px;
-  right: calc(max(32px, env(safe-area-inset-right)) + 136px);
-  width: 96px;
-  height: 96px;
-  font-size: 15px;
-}
-
-#touch .handbrake {
-  bottom: 164px;
-  right: max(32px, env(safe-area-inset-right));
-  width: 96px;
-  height: 80px;
-  font-size: 13px;
+#touch[data-layout='steering'] .steer,
+#touch[data-layout='buttons'] .wheel {
+  display: none;
 }
 
 #touch .small {
@@ -345,7 +434,6 @@ body {
   width: 52px;
   height: 52px;
   font-size: 24px;
-  border-radius: 26px;
 }
 
 #touch .pause {
@@ -355,6 +443,33 @@ body {
 
 #touch .reset {
   right: max(32px, env(safe-area-inset-right));
+}
+
+@media (max-height: 420px) {
+  #touch .tbtn {
+    --bottom: 18px;
+    --gap: 20px;
+  }
+  #touch .wheel {
+    width: 108px;
+    height: 108px;
+  }
+  #touch .accel {
+    width: 84px;
+    height: 84px;
+  }
+  #touch .brake {
+    width: 70px;
+    height: 70px;
+    right: calc(max(32px, env(safe-area-inset-right)) + 84px + var(--gap));
+  }
+  #touch .steer {
+    width: 70px;
+    height: 70px;
+  }
+  #touch .steer.right {
+    left: calc(var(--edge) + 70px + var(--gap));
+  }
 }
 
 #touchtest {

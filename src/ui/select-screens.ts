@@ -116,7 +116,7 @@ export class SelectScreens {
       b.dataset.mode = c.id;
       const art = el('span', 'sel-card__art');
       art.insertAdjacentHTML('beforeend', ICONS[c.icon]);
-      b.append(art, el('span', 'sel-card__name', c.title), el('span', 'sel-card__state', c.status));
+      b.append(art, el('span', 'sel-card__name', c.title), el('span', `sel-card__state sel-card__state--${c.kind === 'maps' ? 'ready' : 'planned'}`, c.status));
       b.addEventListener('click', () => this.pickMode(c));
       this.modeCards.set(c.id, b);
       row.append(b);

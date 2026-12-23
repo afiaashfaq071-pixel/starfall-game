@@ -18,7 +18,7 @@ import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
-import { loadQuality, saveQuality } from './save/settings';
+import { loadControls, loadQuality, saveControls, saveQuality, type ControlLayout } from './save/settings';
 import { LoadingMeter } from './app/loading-meter';
 import { AppUI } from './ui/app-ui';
 import { getCategory } from './game/modes';
@@ -58,6 +58,10 @@ interface App {
   quality(): TierName;
   /** Change tier from Settings. Saves the choice and rebuilds only the showroom; no map reload, no page reload. */
   applyQuality(name: TierName): Promise<TierName>;
+  /** Mobile control layout in force. */
+  controls(): ControlLayout;
+  /** Switch layout, save it and apply it to the touch controls at once. Keyboard controls are not affected. */
+  setControls(layout: ControlLayout): ControlLayout;
   /** Show the 3D showroom and start drawing it. Unloads any map. */
   enterMenu(): void;
   /** Load a map and switch to driving. Rejects (leaving the menu as it was) if the map fails to load. */
@@ -97,7 +101,8 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
 
   const input = new InputManager();
   input.add(new KeyboardSource());
-  const touch = wantsTouchControls(window.location.search) ? new TouchControls() : null;
+  let controls: ControlLayout = loadControls(browserStorage());
+  const touch = wantsTouchControls(window.location.search) ? new TouchControls(controls) : null;
   if (touch) input.add(touch.source);
   if (touch && new URLSearchParams(window.location.search).get('touchtest') === '1') new TouchTestPanel(touch.source);
 
@@ -261,6 +266,13 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
     view,
     mode: () => mode,
     quality: () => tier.name,
+    controls: () => controls,
+    setControls(layout: ControlLayout): ControlLayout {
+      controls = layout;
+      saveControls(storage, layout);
+      touch?.setLayout(layout);
+      return controls;
+    },
     async applyQuality(name: TierName): Promise<TierName> {
       if (!isTierName(name)) throw new Error(`Unknown quality "${name}"`);
       tier = withTargetFps(TIERS[name], tier.targetFps);
@@ -312,6 +324,7 @@ function directMapId(): string | null {
 
 const SPLASH_MS = 2000; // brand display time. The player can skip after SKIP_AFTER_MS.
 const SPLASH_SKIP_AFTER_MS = 600;
+const BANNER_MS = 2000; // the GRIPLINE banner stage after the splash, skippable like the splash
 const LOADING_MIN_MS = 2500; // the loading screen stays at least this long; the percentage is paced by it but never exceeds the real progress
 const SLOW_NOTICE_MS = 15000;
 
@@ -370,6 +383,8 @@ async function boot(root: HTMLElement): Promise<void> {
     onFullscreen: () => void toggleFullscreen(),
     onQuality: (name) => (app ? app.applyQuality(name) : Promise.reject(new Error('Graphics are not ready'))),
     getQuality: () => app?.quality() ?? savedTier(),
+    onControls: (layout) => (app ? app.setControls(layout) : (saveControls(browserStorage(), layout), layout)),
+    getControls: () => app?.controls() ?? loadControls(browserStorage()),
     onLayout: (l) => {
       lay = l;
       applyShift(flow.screen);
@@ -410,7 +425,7 @@ async function boot(root: HTMLElement): Promise<void> {
         ui.refreshQuality();
       },
     },
-    { label: 'Loading logo', optional: true, weight: 1, run: () => ui.loadLogo() },
+    { label: 'Loading artwork', optional: true, weight: 1, run: () => ui.loadBanner() },
     {
       label: 'Preparing showroom',
       weight: 3,
@@ -508,6 +523,22 @@ async function boot(root: HTMLElement): Promise<void> {
     });
   }
   await gate.landscape(); // rotated back to portrait during the splash: hold here, do not restart it
+  // Banner stage: only when the artwork is really there. A missing file skips the stage; nothing is substituted.
+  if ((await ui.bannerReady()) === 'loaded' && (await go('banner'))) {
+    await new Promise<void>((resolve) => {
+      const t0 = performance.now();
+      const finish = (): void => {
+        clearTimeout(timer);
+        skipSplash = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, BANNER_MS);
+      skipSplash = () => {
+        if (performance.now() - t0 >= SPLASH_SKIP_AFTER_MS) finish();
+      };
+    });
+    await gate.landscape();
+  }
   await loadAndEnter();
 }
 

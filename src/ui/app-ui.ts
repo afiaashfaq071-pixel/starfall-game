@@ -1,16 +1,18 @@
-import { button, chip, el, progressBar, type ProgressBar } from './components';
+import { button, chip, el, progressBar, setSelected, type ProgressBar } from './components';
 import { ICONS, type IconName } from './icons';
 import type { FeatureId, ScreenId } from './flow';
 import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from './menu-layout';
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
 import { CAR_CATALOG, CarSelection } from '../game/cars';
+import type { ControlLayout } from '../save/settings';
 import { SelectScreens } from './select-screens';
 import type { ModeId } from '../game/modes';
 import { TIERS, TIER_NAMES, type TierName } from '../quality';
 
 export const FADE_MS = 260;
-export const LOGO_URL = '/assets/branding/gripline-logo.jpg';
+/** Loading-screen artwork. The circular emblem (gripline-logo.jpg) is the application icon only and is never shown in the UI. */
+export const BANNER_URL = '/assets/branding/gripline-banner.jpg';
 
 export interface UiHandlers {
   onSplashSkip(): void;
@@ -30,6 +32,9 @@ export interface UiHandlers {
   /** Change graphics quality. Resolves with the tier actually applied. */
   onQuality(name: TierName): Promise<TierName>;
   getQuality(): TierName;
+  /** Mobile control layout: apply and save. Returns what is now in force. */
+  onControls(layout: ControlLayout): ControlLayout;
+  getControls(): ControlLayout;
   /** Layout changed (first call and on resize): the caller decides the 3D view shift for the current screen. */
   onLayout(l: ShowroomLayout): void;
 }
@@ -77,6 +82,7 @@ export class AppUI {
   private readonly splashFallback: HTMLElement;
   private logoOk = true;
   private readonly logos: HTMLImageElement[] = [];
+  private introImg!: HTMLImageElement;
   private readonly wordmarks: HTMLElement[] = [];
   private progress!: ProgressBar;
   private statusText!: HTMLElement;
@@ -98,6 +104,8 @@ export class AppUI {
   private qualityBusy = false;
   private keyboardMode = false;
   readonly select: SelectScreens;
+  private readonly controlButtons = new Map<ControlLayout, HTMLButtonElement>();
+  private controlNote!: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -134,12 +142,21 @@ export class AppUI {
       if (s.parentElement !== root) root.append(s);
     }
 
+    // Second start-up stage: the GRIPLINE banner on its own, between the splash and the loading screen.
+    const intro = el('section', 'screen screen--opaque intro');
+    intro.setAttribute('aria-label', 'GRIPLINE');
+    this.introImg = this.logo('intro__banner');
+    intro.append(this.introImg);
+    this.screens.set('banner', intro);
+    root.append(intro);
+    intro.dataset.screen = 'banner';
     const skip = (): void => this.h.onSplashSkip();
     this.on(splash, 'pointerdown', skip);
+    this.on(intro, 'pointerdown', skip);
     this.on(window, 'pointerdown', () => (this.keyboardMode = false));
     this.on(window, 'keydown', (e) => {
       this.keyboardMode = true;
-      if (this.current === 'splash' && !(e as KeyboardEvent).repeat) skip();
+      if ((this.current === 'splash' || this.current === 'banner') && !(e as KeyboardEvent).repeat) skip();
     });
     this.on(window, 'resize', () => this.scheduleLayout());
     this.on(window, 'orientationchange', () => this.scheduleLayout());
@@ -156,11 +173,11 @@ export class AppUI {
 
   private logo(cls: string): HTMLImageElement {
     const img = el('img', cls);
-    img.src = LOGO_URL;
+    img.src = BANNER_URL;
     img.alt = 'GRIPLINE';
     img.decoding = 'async';
-    img.width = 1024;
-    img.height = 1024; // the file is square; the CSS box is square too, so it is never stretched
+    img.width = 1672;
+    img.height = 940; // the artwork is 16:9; the CSS box keeps that ratio, so it is never stretched
     img.draggable = false;
     this.logos.push(img);
     return img;
@@ -202,7 +219,7 @@ export class AppUI {
     status.setAttribute('role', 'status');
     status.append(el('span', 'loading__tick'), this.statusText);
     this.slowText = el('p', 'loading__slow');
-    s.append(this.logo('loading__logo'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText);
+    s.append(this.logo('loading__banner'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText);
     this.screens.set('loading', s);
   }
 
@@ -217,10 +234,6 @@ export class AppUI {
     const who = el('div', 'profile__who');
     who.append(el('span', 'profile__name', 'Guest driver'), el('span', 'profile__sub', 'Profile coming soon'));
     profile.append(avatar, who);
-
-    // Top centre: brand.
-    const brand = el('div', 'menu__brand');
-    brand.append(this.logo('menu__logo'), this.wordmark('menu__wordmark'));
 
     // Top right: currency, quality status, fullscreen.
     const top = el('div', 'menu__top');
@@ -258,7 +271,7 @@ export class AppUI {
 
     this.toast = el('div', 'menu__toast');
     this.toast.setAttribute('role', 'status');
-    s.append(profile, brand, top, right, left, mid, act, this.toast);
+    s.append(profile, top, right, left, mid, act, this.toast);
     this.screens.set('menu', s);
   }
 
@@ -343,11 +356,25 @@ export class AppUI {
     this.qualityNote.setAttribute('role', 'status');
     panel.append(seg, this.qualityNote);
 
+    panel.append(el('h3', 'ui-title settings__sub', 'Controls'));
+    const cseg = el('div', 'segmented');
+    cseg.setAttribute('role', 'group');
+    cseg.setAttribute('aria-label', 'Touch control layout');
+    for (const [id, label] of [['steering', 'Steering'], ['buttons', 'Buttons']] as const) {
+      const b = button({ label, kind: 'secondary', onClick: () => this.chooseControls(id) });
+      b.dataset.controls = id;
+      this.controlButtons.set(id, b);
+      cseg.append(b);
+    }
+    this.controlNote = el('p', 'ui-text settings__note');
+    this.controlNote.setAttribute('role', 'status');
+    panel.append(cseg, this.controlNote);
+    this.refreshControls();
+
     const list = el('ul', 'settings__list');
     for (const [name, tag] of [
       ['Sound effects', 'Unavailable'],
       ['Music', 'Unavailable'],
-      ['Controls', 'Coming soon'],
       ['Language', 'Coming soon'],
     ]) {
       const li = el('li', 'settings__row');
@@ -358,6 +385,19 @@ export class AppUI {
     panel.append(list);
     s.append(head, panel);
     this.screens.set('settings', s);
+  }
+
+  private chooseControls(id: ControlLayout): void {
+    if (id !== this.h.getControls()) this.h.onControls(id);
+    this.refreshControls();
+  }
+
+  /** Show which layout is in force. Selected = pressed state plus a text note, not colour alone. */
+  refreshControls(): void {
+    const cur = this.h.getControls();
+    setSelected(this.controlButtons.values(), this.controlButtons.get(cur) ?? null);
+    this.controlNote.textContent =
+      cur === 'steering' ? 'Steering: drag the wheel left or right. Touch screens only; keyboard controls are unchanged.' : 'Buttons: left and right buttons. Touch screens only; keyboard controls are unchanged.';
   }
 
   private async chooseQuality(name: TierName): Promise<void> {
@@ -433,8 +473,18 @@ export class AppUI {
     });
   }
 
-  /** Load the logo once. On failure every logo slot shows the plain-text wordmark. Rejects so start-up can note the skipped asset. */
-  loadLogo(): Promise<void> {
+  /** Resolves 'loaded' when the banner image can be shown, 'failed' otherwise (the banner stage is then skipped; nothing is substituted). */
+  bannerReady(): Promise<'loaded' | 'failed'> {
+    const img = this.introImg;
+    if (img.complete) return Promise.resolve(img.naturalWidth > 0 ? 'loaded' : 'failed');
+    return new Promise((res) => {
+      img.addEventListener('load', () => res('loaded'), { once: true });
+      img.addEventListener('error', () => res('failed'), { once: true });
+    });
+  }
+
+  /** Load the loading-screen banner once. On failure every logo slot shows the plain-text wordmark. Rejects so start-up can note the skipped asset. */
+  loadBanner(): Promise<void> {
     const probe = new Image();
     return new Promise<void>((resolve, reject) => {
       probe.onload = () => resolve();
@@ -442,9 +492,9 @@ export class AppUI {
         this.logoOk = false;
         for (const l of this.logos) l.hidden = true;
         for (const w of this.wordmarks) w.hidden = false;
-        reject(new Error(`Could not load ${LOGO_URL}`));
+        reject(new Error(`Could not load ${BANNER_URL}`));
       };
-      probe.src = LOGO_URL;
+      probe.src = BANNER_URL;
     });
   }
 
@@ -543,7 +593,10 @@ export class AppUI {
     if (!next) return;
     next.inert = false;
     if (to === 'menu' || to === 'garage') this.applyLayout();
-    if (to === 'settings') this.refreshQuality();
+    if (to === 'settings') {
+      this.refreshQuality();
+      this.refreshControls();
+    }
     if (to === 'modes') this.select.refreshModes();
     if (to === 'maps') this.select.showMaps();
     if (to === 'confirm') this.select.showConfirm();
@@ -551,7 +604,7 @@ export class AppUI {
     // One frame so the browser has applied the hidden state before the fade starts.
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     next.classList.add('is-active');
-    if (to !== 'splash' && to !== 'loading') this.focusFirst(next);
+    if (to !== 'splash' && to !== 'banner' && to !== 'loading') this.focusFirst(next);
     await this.wait(FADE_MS);
   }
 

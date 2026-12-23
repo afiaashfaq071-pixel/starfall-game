@@ -15,6 +15,9 @@
   --c-red: #c4161c;
   --c-red-hot: #e0202a;
   --c-red-deep: #8f1015;
+  /* Accent colours. Use sparingly, as small status marks and details. Change them here only. */
+  --c-amber: #e6a13a; /* warm amber: planned, not built yet, caution */
+  --c-green: #399b62; /* balanced green: ready, available, unlocked */
   --radius: 3px;
   --font-ui: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
   --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -95,6 +98,24 @@
   display: none;
 }
 
+/* ---------- banner (second start-up stage) ---------- */
+.intro,
+.loading {
+  background: #000; /* the banner artwork has a true black background: no visible box around it */
+}
+.intro {
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+.intro__banner {
+  display: block;
+  width: min(96vw, calc(96vh * 16 / 9));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+
 /* ---------- loading ---------- */
 .loading {
   flex-direction: column;
@@ -103,13 +124,14 @@
   gap: clamp(10px, 3vh, 22px);
   text-align: center;
 }
-.loading__logo {
-  width: clamp(72px, 30vmin, 220px);
-  height: auto;
-  aspect-ratio: 1 / 1;
+.loading__banner {
   display: block;
+  width: min(80vw, calc(44vh * 16 / 9));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
 }
-.loading__logo[hidden] {
+.loading__banner[hidden] {
   display: none;
 }
 .loading__wordmark {
@@ -337,31 +359,6 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--c-silver-dim);
-}
-.menu__brand {
-  top: calc(var(--edge) + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  height: var(--bar-h);
-  display: flex;
-  align-items: center;
-  pointer-events: none;
-}
-.menu__logo {
-  display: block;
-  height: var(--bar-h);
-  width: var(--bar-h);
-}
-.menu__logo[hidden],
-.menu__wordmark[hidden] {
-  display: none;
-}
-.menu__wordmark {
-  margin: 0;
-  font-weight: 800;
-  letter-spacing: 0.3em;
-  font-size: 16px;
-  color: var(--c-silver);
 }
 .menu__top {
   top: calc(var(--edge) + env(safe-area-inset-top, 0px));
@@ -630,6 +627,12 @@
   border-style: dashed;
   color: var(--c-silver-dim);
 }
+.car-card.is-planned .car-card__state {
+  color: var(--c-amber);
+}
+.car-card:not(.is-planned):not(.is-selected) .car-card__state {
+  color: var(--c-green);
+}
 .car-card.is-planned .car-card__name {
   color: var(--c-silver);
 }
@@ -864,6 +867,28 @@
 .sel-slot.is-selected {
   border-color: var(--c-red-hot);
   box-shadow: 0 0 0 2px var(--c-red-hot), inset 0 -3px 0 var(--c-red);
+}
+/* Game Mode screen: a smaller, quieter selected marker. A thin red border and a short bar under the name, no outer ring. */
+.sel-card--mode.is-selected {
+  box-shadow: none;
+  border-color: var(--c-red-hot);
+}
+.sel-card--mode.is-selected .sel-card__name {
+  box-shadow: 0 2px 0 var(--c-red-hot);
+  padding-bottom: 2px;
+}
+.sel-card--mode .sel-card__state--planned {
+  color: var(--c-amber);
+}
+.sel-card--mode .sel-card__state--ready,
+.sel-slot:not(.is-locked) .sel-slot__num {
+  color: var(--c-green);
+}
+.sel__info .menu__note {
+  color: var(--c-amber);
+}
+.settings__sub {
+  margin: 14px 0 6px;
 }
 .sel-card.is-selected .sel-card__state {
   color: var(--c-red-hot);

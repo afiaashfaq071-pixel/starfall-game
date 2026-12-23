@@ -77,6 +77,7 @@ test('BRAND the approved logo and splash are present and byte-identical to the s
   const crypto = require('crypto');
   const expected: Array<[string, string, number]> = [
     ['public/assets/branding/gripline-logo.jpg', '7f8523608d7d819b9047df8f05cb4cf15da8d2acef2ea5198a523086157d49eb', 279362],
+    ['public/assets/branding/gripline-banner.jpg', '8f265e7e7ca0af36f941768b005f591efe05f193937ceacf51bef746934e2a51', 224378],
     ['public/assets/branding/gripline-splash.jpg', 'fcfbfd6a2f774cc7083c849387aaaa9341248b91e572d1a3d097b68f0635eee8', 258765],
   ];
   for (const [path, sha, size] of expected) {

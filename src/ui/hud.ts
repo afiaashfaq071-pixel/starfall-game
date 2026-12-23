@@ -1,4 +1,6 @@
 import type { Game } from '../game/game';
+import { msToKmh } from '../game/speedo';
+import { Speedometer } from './speedometer';
 
 const STATE_TEXT: Record<string, string> = {
   idle: '',
@@ -23,7 +25,7 @@ export class Hud {
   private readonly chain: HTMLElement;
   private readonly status: HTMLElement;
   private readonly best: HTMLElement;
-  private readonly speed: HTMLElement;
+  private readonly speedo: Speedometer;
   private readonly angle: HTMLElement;
   private readonly hint: HTMLElement;
   private last = 0;
@@ -36,9 +38,8 @@ export class Hud {
     this.chain = el('chain', top);
     this.status = el('status', top);
     this.best = el('best', top);
-    const bottom = el('bottom', this.root);
-    this.speed = el('speed', bottom);
-    this.angle = el('angle', bottom);
+    this.speedo = new Speedometer(this.root);
+    this.angle = el('angle', this.root);
     this.hint = el('hint', this.root);
     this.hint.textContent = 'W/S throttle and brake   A/D steer   Space handbrake   R reset   Esc pause';
     document.body.append(this.root);
@@ -61,7 +62,7 @@ export class Hud {
     this.set(this.chain, live ? `+${Math.round(sc.chain)}  x${sc.multiplier}` : sc.state === 'banked' || sc.state === 'failed' ? `${sc.state === 'banked' ? '+' : ''}${Math.round(sc.lastResult)}` : '');
     this.set(this.status, game.paused ? 'Paused' : STATE_TEXT[sc.state] ?? '');
     this.set(this.best, `Best ${Math.round(sc.best)}`);
-    this.set(this.speed, `${Math.round(Math.hypot(s.u, s.w) * 3.6)}`);
+    this.speedo.set(msToKmh(Math.hypot(s.u, s.w)));
     this.set(this.angle, `${Math.round(Math.abs((s.beta * 180) / Math.PI))}\u00b0`);
     this.root.dataset.state = sc.state;
   }

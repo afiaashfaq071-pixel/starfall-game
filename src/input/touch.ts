@@ -27,11 +27,13 @@ export class TouchSource implements InputSource {
       /* capture can fail for synthetic pointers; tracking still works */
     }
     this.tracker.down(e.pointerId, this.hit(e.clientX, e.clientY));
+    this.updateWheel(e);
     this.emit('down', e.pointerId);
   };
   private readonly onMove = (e: PointerEvent): void => {
     if (!this.tracker.pointers.has(e.pointerId)) return;
     const before = this.tracker.pointers.get(e.pointerId);
+    this.updateWheel(e);
     this.tracker.move(e.pointerId, this.hit(e.clientX, e.clientY));
     if (this.tracker.pointers.get(e.pointerId) !== before) this.emit('move-slide', e.pointerId);
   };
@@ -54,6 +56,8 @@ export class TouchSource implements InputSource {
   constructor(
     private readonly layer: HTMLElement,
     private readonly hit: (x: number, y: number) => ButtonId | null,
+    /** Steering value (-1..1) for a touch at x, y on the wheel. Optional: without it the wheel stays at 0. */
+    private readonly wheelAt: ((x: number, y: number) => number) | null = null,
   ) {
     layer.addEventListener('pointerdown', this.onDown);
     layer.addEventListener('pointermove', this.onMove);
@@ -66,6 +70,14 @@ export class TouchSource implements InputSource {
     document.addEventListener('fullscreenchange', this.onGeometry);
     document.addEventListener('webkitfullscreenchange', this.onGeometry);
     window.addEventListener('orientationchange', this.onGeometry);
+  }
+
+  /** A finger that pressed the wheel keeps steering wherever it moves, until it lifts. */
+  private updateWheel(e: PointerEvent): void {
+    if (this.tracker.pointers.get(e.pointerId) === 'wheel' && this.wheelAt) {
+      this.tracker.setWheel(e.pointerId, this.wheelAt(e.clientX, e.clientY));
+      this.onChange?.();
+    }
   }
 
   private release(id: number, type: string): void {
