@@ -14,6 +14,14 @@ export interface TouchEventLog {
  * so several buttons can be held at once. Anything that could leave a finger "stuck"
  * (cancel, lost capture, blur, hidden tab, orientation or fullscreen change) releases everything.
  */
+export interface WheelHooks {
+  down(id: number, x: number, y: number): void;
+  move(id: number, x: number, y: number): void;
+  up(id: number): void;
+  /** Every finger was released at once (blur, orientation change, layout switch). */
+  clear(): void;
+}
+
 export class TouchSource implements InputSource {
   readonly tracker = new TouchTracker();
   onChange: (() => void) | null = null;
@@ -27,12 +35,14 @@ export class TouchSource implements InputSource {
       /* capture can fail for synthetic pointers; tracking still works */
     }
     this.tracker.down(e.pointerId, this.hit(e.clientX, e.clientY));
+    if (this.tracker.pointers.get(e.pointerId) === 'wheel') this.wheelHooks?.down(e.pointerId, e.clientX, e.clientY);
     this.updateWheel(e);
     this.emit('down', e.pointerId);
   };
   private readonly onMove = (e: PointerEvent): void => {
     if (!this.tracker.pointers.has(e.pointerId)) return;
     const before = this.tracker.pointers.get(e.pointerId);
+    if (before === 'wheel') this.wheelHooks?.move(e.pointerId, e.clientX, e.clientY);
     this.updateWheel(e);
     this.tracker.move(e.pointerId, this.hit(e.clientX, e.clientY));
     if (this.tracker.pointers.get(e.pointerId) !== before) this.emit('move-slide', e.pointerId);
@@ -58,6 +68,8 @@ export class TouchSource implements InputSource {
     private readonly hit: (x: number, y: number) => ButtonId | null,
     /** Steering value (-1..1) for a touch at x, y on the wheel. Optional: without it the wheel stays at 0. */
     private readonly wheelAt: ((x: number, y: number) => number) | null = null,
+    /** Rotational wheel: the owner tracks the finger angle around the wheel centre. */
+    private readonly wheelHooks: WheelHooks | null = null,
   ) {
     layer.addEventListener('pointerdown', this.onDown);
     layer.addEventListener('pointermove', this.onMove);
@@ -84,12 +96,14 @@ export class TouchSource implements InputSource {
     if (!this.tracker.pointers.has(id)) return;
     const b = this.tracker.pointers.get(id) ?? null;
     this.tracker.up(id);
+    if (b === 'wheel') this.wheelHooks?.up(id);
     this.emit(type, id, b);
   }
 
   private clearAll(reason: string): void {
     if (this.tracker.pointers.size === 0) return;
     this.tracker.clear();
+    this.wheelHooks?.clear();
     this.emit(`clear:${reason}`, -1, null);
   }
 
@@ -104,8 +118,15 @@ export class TouchSource implements InputSource {
     });
   }
 
+  /** Extra steering added by the owner (the rotational wheel, which keeps returning to zero after release). */
+  steerExtra: (() => number) | null = null;
+
   update(state: InputState): void {
     this.tracker.fill(state);
+    if (this.steerExtra) {
+      const v = this.steerExtra();
+      if (Math.abs(v) > Math.abs(state.steer)) state.steer = v;
+    }
   }
 
   reset(): void {

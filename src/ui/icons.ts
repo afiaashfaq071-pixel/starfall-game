@@ -24,6 +24,7 @@ export const ICONS = {
   gift: wrap('<path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12"/><path d="M12 9c-2-4-6-4-6-1.5S10 9 12 9zM12 9c2-4 6-4 6-1.5S14 9 12 9z"/>'),
   car: wrap('<path d="M2 15v-3l2.5-4.5h11L19 12l3 1v2z"/><circle cx="7" cy="16.5" r="2"/><circle cx="17" cy="16.5" r="2"/>'),
   lock: wrap('<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  pause: wrap('<path d="M8 5v14M16 5v14" stroke-width="3"/>'),
   check: wrap('<path d="M4 12.5l5 5L20 6.5"/>'),
 } as const;
 

@@ -5,7 +5,8 @@ import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from '.
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
 import { CAR_CATALOG, CarSelection } from '../game/cars';
-import type { ControlLayout } from '../save/settings';
+import type { ControlLayout, FpsOption } from '../save/settings';
+import { FPS_OPTIONS } from '../save/settings';
 import { SelectScreens } from './select-screens';
 import type { ModeId } from '../game/modes';
 import { TIERS, TIER_NAMES, type TierName } from '../quality';
@@ -32,6 +33,12 @@ export interface UiHandlers {
   /** Change graphics quality. Resolves with the tier actually applied. */
   onQuality(name: TierName): Promise<TierName>;
   getQuality(): TierName;
+  /** Pause menu actions. */
+  onResume(): void;
+  onRetryRun(): void;
+  onExitToMenu(): void;
+  onFps(fps: FpsOption): FpsOption;
+  getFps(): FpsOption;
   /** Mobile control layout: apply and save. Returns what is now in force. */
   onControls(layout: ControlLayout): ControlLayout;
   getControls(): ControlLayout;
@@ -106,6 +113,11 @@ export class AppUI {
   readonly select: SelectScreens;
   private readonly controlButtons = new Map<ControlLayout, HTMLButtonElement>();
   private controlNote!: HTMLElement;
+  private readonly pauseQuality = new Map<TierName, HTMLButtonElement>();
+  private readonly pauseFps = new Map<FpsOption, HTMLButtonElement>();
+  private pauseNote!: HTMLElement;
+  private enterBtn!: HTMLButtonElement;
+  private enterResolve: (() => void) | null = null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -123,6 +135,7 @@ export class AppUI {
     this.buildShowroom();
     this.buildGarage();
     this.buildSettings();
+    this.buildPause();
     this.buildSoon();
     this.buildError();
     this.select = new SelectScreens({
@@ -156,7 +169,9 @@ export class AppUI {
     this.on(window, 'pointerdown', () => (this.keyboardMode = false));
     this.on(window, 'keydown', (e) => {
       this.keyboardMode = true;
-      if ((this.current === 'splash' || this.current === 'banner') && !(e as KeyboardEvent).repeat) skip();
+      const ke = e as KeyboardEvent;
+      if ((this.current === 'splash' || this.current === 'banner') && !ke.repeat) skip();
+      if (this.current === 'loading' && ke.key === 'Enter' && !ke.repeat) this.activateEnter();
     });
     this.on(window, 'resize', () => this.scheduleLayout());
     this.on(window, 'orientationchange', () => this.scheduleLayout());
@@ -219,8 +234,123 @@ export class AppUI {
     status.setAttribute('role', 'status');
     status.append(el('span', 'loading__tick'), this.statusText);
     this.slowText = el('p', 'loading__slow');
-    s.append(this.logo('loading__banner'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText);
+    this.enterBtn = document.createElement('button');
+    this.enterBtn.type = 'button';
+    this.enterBtn.className = 'enter-btn';
+    this.enterBtn.textContent = 'ENTER THE GAME';
+    this.enterBtn.hidden = true;
+    this.enterBtn.addEventListener('click', () => this.activateEnter());
+    s.append(this.logo('loading__banner'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText, this.enterBtn);
     this.screens.set('loading', s);
+  }
+
+  /** Reveal the Enter control (loading finished) and resolve once the player activates it. Only the first activation counts. */
+  awaitEnter(): Promise<void> {
+    this.statusText.textContent = 'Ready';
+    this.enterBtn.hidden = false;
+    this.enterBtn.dataset.ready = '1';
+    this.screens.get('loading')?.setAttribute('data-ready', '1');
+    if (this.keyboardMode) this.enterBtn.focus({ preventScroll: true });
+    return new Promise<void>((resolve) => {
+      this.enterResolve = resolve;
+    });
+  }
+
+  private activateEnter(): void {
+    const r = this.enterResolve;
+    if (!r) return; // double activation, or not ready yet
+    this.enterResolve = null;
+    this.enterBtn.disabled = true;
+    r();
+  }
+
+  /** Back to the loading screen's first state (for Retry after an error). */
+  resetEnter(): void {
+    this.enterResolve = null;
+    this.enterBtn.hidden = true;
+    this.enterBtn.disabled = false;
+    delete this.enterBtn.dataset.ready;
+    this.screens.get('loading')?.removeAttribute('data-ready');
+  }
+
+  private buildPause(): void {
+    const s = el('section', 'screen pause');
+    s.setAttribute('aria-label', 'Paused');
+    s.setAttribute('role', 'dialog');
+    s.setAttribute('aria-modal', 'true');
+    const panel = el('div', 'ui-panel pause__panel');
+    panel.append(el('h2', 'pause__title', 'Paused'));
+    const resume = button({ label: 'Resume', kind: 'primary', icon: 'play', onClick: () => this.h.onResume() });
+    resume.dataset.pause = 'resume';
+    const retry = button({ label: 'Retry', kind: 'secondary', icon: 'retry', onClick: () => this.h.onRetryRun() });
+    retry.dataset.pause = 'retry';
+    panel.append(resume, retry);
+
+    const q = el('div', 'pause__group');
+    q.append(el('span', 'pause__label', 'Graphics quality'));
+    const qs = el('div', 'segmented');
+    qs.setAttribute('role', 'group');
+    qs.setAttribute('aria-label', 'Graphics quality');
+    for (const name of TIER_NAMES) {
+      const b = button({ label: TIER_LABEL[name], kind: 'secondary', onClick: () => void this.choosePauseQuality(name) });
+      b.dataset.tier = name;
+      this.pauseQuality.set(name, b);
+      qs.append(b);
+    }
+    q.append(qs);
+    const f = el('div', 'pause__group');
+    f.append(el('span', 'pause__label', 'FPS settings'));
+    const fs = el('div', 'segmented');
+    fs.setAttribute('role', 'group');
+    fs.setAttribute('aria-label', 'FPS settings');
+    for (const n of FPS_OPTIONS) {
+      const b = button({ label: String(n), kind: 'secondary', onClick: () => this.choosePauseFps(n) });
+      b.dataset.fps = String(n);
+      this.pauseFps.set(n, b);
+      fs.append(b);
+    }
+    f.append(fs);
+    this.pauseNote = el('p', 'ui-text pause__note');
+    this.pauseNote.setAttribute('role', 'status');
+    const exit = button({ label: 'Exit to menu', kind: 'secondary', icon: 'back', onClick: () => this.h.onExitToMenu() });
+    exit.dataset.pause = 'exit';
+    panel.append(q, f, this.pauseNote, exit);
+    s.append(panel);
+    this.screens.set('pause', s);
+  }
+
+  private async choosePauseQuality(name: TierName): Promise<void> {
+    if (this.qualityBusy || name === this.h.getQuality()) return;
+    this.qualityBusy = true;
+    this.pauseNote.textContent = 'Applying graphics...';
+    try {
+      await this.h.onQuality(name);
+      this.pauseNote.textContent = '';
+    } catch (e) {
+      this.pauseNote.textContent = `Could not change quality: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      this.qualityBusy = false;
+    }
+    this.refreshPause();
+  }
+
+  private choosePauseFps(n: FpsOption): void {
+    if (n !== this.h.getFps()) this.h.onFps(n);
+    this.refreshPause();
+  }
+
+  refreshPause(): void {
+    const q = this.h.getQuality();
+    for (const [name, b] of this.pauseQuality) {
+      b.classList.toggle('is-selected', name === q);
+      b.setAttribute('aria-pressed', name === q ? 'true' : 'false');
+    }
+    const f = this.h.getFps();
+    for (const [n, b] of this.pauseFps) {
+      b.classList.toggle('is-selected', n === f);
+      b.setAttribute('aria-pressed', n === f ? 'true' : 'false');
+    }
+    this.refreshQuality();
   }
 
   private buildShowroom(): void {
@@ -597,6 +727,7 @@ export class AppUI {
       this.refreshQuality();
       this.refreshControls();
     }
+    if (to === 'pause') this.refreshPause();
     if (to === 'modes') this.select.refreshModes();
     if (to === 'maps') this.select.showMaps();
     if (to === 'confirm') this.select.showConfirm();
@@ -605,6 +736,7 @@ export class AppUI {
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     next.classList.add('is-active');
     if (to !== 'splash' && to !== 'banner' && to !== 'loading') this.focusFirst(next);
+    if (to === 'loading') this.resetEnter();
     await this.wait(FADE_MS);
   }
 

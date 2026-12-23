@@ -209,12 +209,9 @@ body {
 }
 
 #hud .angle {
-  position: absolute;
-  top: 74px;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: 14px;
   opacity: 0.7;
+  margin-top: 2px;
 }
 
 .speedo {
@@ -307,17 +304,17 @@ body {
     display: none;
   }
 
-  /* On touch screens the wheel (or arrows) sit bottom left and brake and gas bottom right, so the dial takes the free space just left of the brake button, clear of the car in the middle. */
+  /* On touch screens the dial sits centred above Brake and Gas, clear of the car (middle), the wheel (left) and the pause button (top right). */
   .speedo {
-    right: calc(max(32px, env(safe-area-inset-right)) + 96px + 80px + 56px);
-    width: clamp(100px, 28vh, 128px);
-    bottom: max(18px, env(safe-area-inset-bottom));
+    width: clamp(100px, 28vh, 124px);
+    right: calc(max(32px, env(safe-area-inset-right)) + (96px + 20px + 80px - clamp(100px, 28vh, 124px)) / 2);
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 96px + 12px);
   }
   @media (max-height: 420px) {
     .speedo {
-      right: calc(max(32px, env(safe-area-inset-right)) + 84px + 70px + 40px);
-      width: clamp(92px, 28vh, 116px);
-      bottom: 18px;
+      width: clamp(88px, 26vh, 108px);
+      right: calc(max(32px, env(safe-area-inset-right)) + (84px + 20px + 70px - clamp(88px, 26vh, 108px)) / 2);
+      bottom: calc(18px + 84px + 8px);
     }
   }
 }
@@ -378,20 +375,23 @@ body {
   font-size: 13px;
 }
 
-/* layout 1: steering wheel */
+/* layout 1: steering wheel. Transparent grey, larger than before (was 128 px). It turns with the finger. */
 #touch .wheel {
   bottom: var(--bottom);
   left: var(--edge);
-  width: 128px;
-  height: 128px;
+  width: 156px;
+  height: 156px;
   border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: rgba(190, 195, 201, 0.55);
 }
 
 #touch .wheel .wheel__svg {
   width: 100%;
   height: 100%;
   transform: rotate(var(--wheel-turn, 0deg));
-  transition: transform 60ms linear;
+  will-change: transform;
 }
 
 #touch .wheel .wheel__mark {
@@ -399,9 +399,9 @@ body {
 }
 
 #touch .wheel.down {
-  background: rgba(0, 0, 0, 0.5);
-  border-color: var(--c-white, #f1f2f4);
-  color: var(--c-white, #f1f2f4);
+  background: transparent;
+  border: none;
+  color: rgba(214, 218, 223, 0.75);
 }
 
 /* layout 2: left and right buttons */
@@ -429,30 +429,14 @@ body {
   display: none;
 }
 
-#touch .small {
-  top: 32px;
-  width: 52px;
-  height: 52px;
-  font-size: 24px;
-}
-
-#touch .pause {
-  /* 28 px of clear space between Pause and Reset, so a thumb aiming for Pause rarely hits Reset */
-  right: calc(max(32px, env(safe-area-inset-right)) + 80px);
-}
-
-#touch .reset {
-  right: max(32px, env(safe-area-inset-right));
-}
-
 @media (max-height: 420px) {
   #touch .tbtn {
     --bottom: 18px;
     --gap: 20px;
   }
   #touch .wheel {
-    width: 108px;
-    height: 108px;
+    width: 124px;
+    height: 124px;
   }
   #touch .accel {
     width: 84px;

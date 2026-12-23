@@ -54,3 +54,34 @@ export function saveControls(storage: StorageLike | null, layout: ControlLayout)
     return false;
   }
 }
+
+/** Frame cap offered in the pause menu. */
+export type FpsOption = 30 | 60;
+export const FPS_OPTIONS: readonly FpsOption[] = [30, 60];
+export const DEFAULT_FPS: FpsOption = 30;
+export const FPS_KEY = 'gripline.fps';
+
+export function isFpsOption(v: unknown): v is FpsOption {
+  return v === 30 || v === 60;
+}
+
+/** Saved frame cap, or null when nothing valid is saved (the caller then uses its default). */
+export function loadFps(storage: StorageLike | null): FpsOption | null {
+  if (!storage) return null;
+  try {
+    const n = Number(storage.getItem(FPS_KEY));
+    return isFpsOption(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveFps(storage: StorageLike | null, fps: FpsOption): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(FPS_KEY, String(fps));
+    return storage.getItem(FPS_KEY) === String(fps);
+  } catch {
+    return false;
+  }
+}

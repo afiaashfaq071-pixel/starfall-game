@@ -34,7 +34,7 @@ export class Game {
 
   update(dt: number, input: GameInput): void {
     if (input.pausePressed) this.paused = !this.paused;
-    if (input.resetPressed) {
+    if (input.resetPressed && !this.paused) {
       this.resetToSpawn();
       return;
     }
@@ -54,6 +54,13 @@ export class Game {
     this.ground = world.ground;
     this.spawn = world.spawn;
     if (resetCar) this.resetToSpawn();
+  }
+
+  /** Restart the driving session on the current map: car at spawn, score and wall hits cleared, effects cleared. Unpauses. */
+  retry(): void {
+    this.paused = false;
+    this.wallHits = 0;
+    this.resetToSpawn();
   }
 
   private resetToSpawn(): void {

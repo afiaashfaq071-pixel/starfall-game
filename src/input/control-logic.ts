@@ -1,10 +1,10 @@
 import type { ButtonId } from './touch-tracker';
 import type { ControlLayout } from '../save/settings';
 
-/** Button ids that are shown for each layout. Brake, accelerator, pause and reset are always shown. */
+/** Button ids that are shown for each layout. Brake and accelerator are always shown. Pause is a separate DOM button, not part of the touch layer. */
 export function idsForLayout(layout: ControlLayout): ButtonId[] {
   const steer: ButtonId[] = layout === 'steering' ? ['wheel'] : ['left', 'right'];
-  return [...steer, 'brake', 'accel', 'pause', 'reset'];
+  return [...steer, 'brake', 'accel'];
 }
 
 

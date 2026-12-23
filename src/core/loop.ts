@@ -36,6 +36,13 @@ export class GameLoop {
     return this.targetFps;
   }
 
+  /** Change the render cap while running (frames per second, 0 = uncapped). Takes effect on the next frame. */
+  setCap(fps: number): void {
+    if (!Number.isFinite(fps) || fps < 0) return;
+    this.targetFps = fps;
+    this.lastRender = performance.now(); // start the new schedule from now, so the first frame after a change is not early or late
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;

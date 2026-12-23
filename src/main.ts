@@ -18,7 +18,7 @@ import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
-import { loadControls, loadQuality, saveControls, saveQuality, type ControlLayout } from './save/settings';
+import { loadControls, loadFps, loadQuality, saveControls, saveFps, saveQuality, type ControlLayout, type FpsOption } from './save/settings';
 import { LoadingMeter } from './app/loading-meter';
 import { AppUI } from './ui/app-ui';
 import { getCategory } from './game/modes';
@@ -58,6 +58,14 @@ interface App {
   quality(): TierName;
   /** Change tier from Settings. Saves the choice and rebuilds only the showroom; no map reload, no page reload. */
   applyQuality(name: TierName): Promise<TierName>;
+  /** Frame cap in force (frames per second). */
+  fps(): number;
+  /** Change the frame cap at run time and save it. */
+  setFps(fps: FpsOption): FpsOption;
+  /** Freeze or unfreeze the driving session. Freezing also releases every held input. */
+  setPaused(on: boolean): void;
+  /** Restart the driving session on the current map. */
+  retry(): void;
   /** Mobile control layout in force. */
   controls(): ControlLayout;
   /** Switch layout, save it and apply it to the touch controls at once. Keyboard controls are not affected. */
@@ -72,8 +80,8 @@ interface App {
  * Builds the engine: renderer, map runtime, input, game, HUD, loop. It does not start drawing. The loop starts
  * from enterMenu() or enterGame(). Throws if WebGL cannot start.
  */
-function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
-  let tier = resolveTier(window.location.search, loadQuality(browserStorage()));
+function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
+  let tier = resolveTier(window.location.search, loadQuality(browserStorage()), loadFps(browserStorage()));
   let mode: Mode = 'none'; // the loop must not run before the menu or a map is in place
 
   let view: RenderView;
@@ -126,7 +134,9 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
     return nav && nav.loadEventEnd > 0 ? nav.loadEventEnd : performance.now();
   })();
 
-  const overlay = new PerfOverlay(
+  // The developer overlay (Stats, Export log, Reset, Fullscreen) is only built with ?debug=1. Normal play shows none of it.
+  const debugOverlay = new URLSearchParams(window.location.search).get('debug') === '1';
+  const overlay = !debugOverlay ? null : new PerfOverlay(
     stats,
     {
       tier: () => tier.name,
@@ -160,7 +170,7 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
     },
     input.state,
   );
-  overlay.setExtra(() => {
+  overlay?.setExtra(() => {
     const c = game.state;
     const kmh = Math.hypot(c.u, c.w) * 3.6;
     const mem = view.renderer.info.memory;
@@ -177,15 +187,16 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
     {
       update(dt) {
         if (mode !== 'game') return;
-        const wasPaused = game.paused;
-        game.update(dt, input.poll());
+        const inp = input.poll();
+        // Esc and the pause button ask the screen flow to open or close the pause menu. The game never toggles itself.
+        if (inp.pausePressed) {
+          inp.pausePressed = false;
+          opts.onPauseRequest?.();
+        }
+        game.update(dt, inp);
         if (game.score.best > savedBest && game.score.state === 'banked') {
           savedBest = game.score.best;
           saveBest(storage, savedBest);
-        }
-        if (game.paused !== wasPaused) {
-          if (game.paused) showBanner('Paused. Press Esc to resume.');
-          else hideBanner();
         }
       },
       render(alpha, frameMs, steps, dropped) {
@@ -200,9 +211,10 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
         }
         view.draw(game.prev, game.state, alpha, frameMs);
         hud.update(t0, game);
+        touch?.tick(t0);
         const t1 = performance.now();
         stats.record(t1, frameMs, t1 - t0);
-        overlay.update(t1, { steps, dropped });
+        overlay?.update(t1, { steps, dropped });
       },
     },
     stepper,
@@ -212,7 +224,7 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.code === 'KeyF') void toggleFullscreen();
-    if (e.code === 'KeyH') overlay.toggle();
+    if (e.code === 'KeyH') overlay?.toggle();
   });
 
   // A hidden tab pauses drawing; restart the clock on return so the pause is not logged as one huge frame.
@@ -256,11 +268,10 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
     },
   };
 
-  if (opts.onMenuRequest) {
-    const menuBtn = button({ label: 'Menu', kind: 'secondary', small: true, onClick: opts.onMenuRequest });
-    menuBtn.id = 'menu-btn';
-    document.body.append(menuBtn);
-  }
+  // Compact pause button, top-right, on every device. The old MENU button is gone: Exit to menu lives in the pause menu.
+  const pauseBtn = button({ label: 'Pause', kind: 'secondary', iconOnly: true, icon: 'pause', onClick: () => opts.onPauseRequest?.() });
+  pauseBtn.id = 'pause-btn';
+  document.body.append(pauseBtn);
 
   return {
     view,
@@ -282,8 +293,37 @@ function buildApp(opts: { onMenuRequest?: () => void } = {}): App {
       if (mode === 'menu') {
         view.exitMenu(); // the showroom's lights and shadows follow the tier
         view.enterMenu();
+      } else if (mode === 'game') {
+        // In a session: rebuild the current map with the new tier. The car keeps its place and the simulation waits meanwhile.
+        mode = 'none';
+        try {
+          const m = await runtime.reload();
+          view.setMapEnvironment(m.world.environment ?? null);
+          game.setWorld(m.world, false);
+        } finally {
+          mode = 'game';
+        }
       }
       return tier.name;
+    },
+    fps: () => tier.targetFps,
+    setFps(fps: FpsOption): FpsOption {
+      tier = withTargetFps(tier, fps);
+      loop.setCap(fps);
+      saveFps(storage, fps);
+      return fps;
+    },
+    setPaused(on: boolean): void {
+      game.paused = on;
+      if (on) {
+        input.resetAll(); // held keys and fingers must not carry into the pause menu
+        touch?.releaseWheel();
+      }
+    },
+    retry(): void {
+      input.resetAll();
+      touch?.releaseWheel();
+      game.retry();
     },
     enterMenu(): void {
       if (mode === 'menu') return;
@@ -383,6 +423,11 @@ async function boot(root: HTMLElement): Promise<void> {
     onFullscreen: () => void toggleFullscreen(),
     onQuality: (name) => (app ? app.applyQuality(name) : Promise.reject(new Error('Graphics are not ready'))),
     getQuality: () => app?.quality() ?? savedTier(),
+    onResume: () => void resumeGame(),
+    onRetryRun: () => void go('game', null, () => app?.retry()),
+    onExitToMenu: () => void go('menu', null, () => app?.enterMenu()),
+    onFps: (n) => (app ? app.setFps(n) : (saveFps(browserStorage(), n), n)),
+    getFps: () => ((app?.fps() ?? loadFps(browserStorage()) ?? 30) === 60 ? 60 : 30),
     onControls: (layout) => (app ? app.setControls(layout) : (saveControls(browserStorage(), layout), layout)),
     getControls: () => app?.controls() ?? loadControls(browserStorage()),
     onLayout: (l) => {
@@ -414,6 +459,13 @@ async function boot(root: HTMLElement): Promise<void> {
     }
   }
 
+  /** Esc and the pause button: open the pause menu from the game, close it from the pause menu. */
+  async function requestPause(): Promise<void> {
+    if (flow.screen === 'game') await go('pause', null, () => app?.setPaused(true));
+    else if (flow.screen === 'pause') await resumeGame();
+  }
+  const resumeGame = (): Promise<boolean> => go('game', null, () => app?.setPaused(false));
+
   const goMenu = (): Promise<boolean> => go('menu', null, () => app?.enterMenu());
 
   const tasks: StartupTask[] = [
@@ -421,7 +473,7 @@ async function boot(root: HTMLElement): Promise<void> {
       label: 'Starting graphics',
       weight: 3,
       run: async () => {
-        app ??= buildApp({ onMenuRequest: () => void goMenu() });
+        app ??= buildApp({ onPauseRequest: () => void requestPause() });
         ui.refreshQuality();
       },
     },
@@ -453,6 +505,8 @@ async function boot(root: HTMLElement): Promise<void> {
       clearTimeout(slow);
       ui.setSlowNotice(false);
       await gate.landscape(); // never open the menu in portrait
+      await ui.awaitEnter(); // the player decides when to enter: nothing opens by itself
+      await gate.landscape(); // the device may have been turned while waiting
       await goMenu();
     } catch (e) {
       clearTimeout(slow);

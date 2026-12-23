@@ -38,10 +38,10 @@ export class Hud {
     this.chain = el('chain', top);
     this.status = el('status', top);
     this.best = el('best', top);
+    this.angle = el('angle', top); // stacked in the same column, so it can never overlap the best-score line
     this.speedo = new Speedometer(this.root);
-    this.angle = el('angle', this.root);
     this.hint = el('hint', this.root);
-    this.hint.textContent = 'W/S throttle and brake   A/D steer   Space handbrake   R reset   Esc pause';
+    this.hint.textContent = 'W/S throttle and brake   A/D steer   Space handbrake   R retry   Esc pause';
     document.body.append(this.root);
     setTimeout(() => this.hint.classList.add('fade'), 9000);
   }
