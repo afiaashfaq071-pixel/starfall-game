@@ -9,18 +9,32 @@ interface Def {
   cls: string;
 }
 
-const CHEVRON = (dir: 'left' | 'right'): string =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true" class="tbtn__chev"><path d="${dir === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/** Large arrow plate for the Buttons layout: a thick chevron in translucent grey with a silver edge and a thin inner line. Pressed turns it racing red (CSS). */
+const ARROW = (dir: 'left' | 'right'): string => {
+  const pts = dir === 'right' ? '8,6 52,6 94,50 52,94 8,94 50,50' : '92,6 48,6 6,50 48,94 92,94 50,50';
+  const inner = dir === 'right' ? '20,18 48,18 80,50 48,82 20,82 54,50' : '80,18 52,18 20,50 52,82 80,82 46,50';
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" class="arrow__svg"><polygon class="arrow__plate" points="${pts}" stroke-linejoin="round"/><polygon class="arrow__inner" points="${inner}" fill="none" stroke-linejoin="round"/></svg>`;
+};
+
+/** Pedal face: ridged grip lines, so the pedals read as pedals and not as round buttons. */
+const GRIP = (lines: number): string => {
+  let d = '';
+  for (let i = 0; i < lines; i++) d += `<path d="M18 ${20 + i * 11}H82"/>`;
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" class="pedal__grip" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">${d}</svg>`;
+};
 
 /** A racing steering wheel: grey translucent rim with a thin silver inner line, three spokes (left, right, bottom) and a hub. A small red mark shows the top. */
 const WHEEL_SVG =
   '<svg viewBox="0 0 100 100" aria-hidden="true" class="wheel__svg">' +
-  '<circle cx="50" cy="50" r="45" fill="rgba(0,0,0,0.18)"/>' +
-  '<circle cx="50" cy="50" r="44" fill="none" stroke="currentColor" stroke-width="9"/>' +
-  '<circle cx="50" cy="50" r="38.5" fill="none" stroke="#d5d9de" stroke-width="1.2" opacity="0.85"/>' +
-  '<path d="M12 56 Q50 46 88 56 M50 52V88" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>' +
-  '<circle cx="50" cy="52" r="11" fill="currentColor"/><circle cx="50" cy="52" r="11" fill="none" stroke="#d5d9de" stroke-width="1.2" opacity="0.85"/>' +
-  '<rect x="46.5" y="3" width="7" height="11" rx="1" class="wheel__mark"/></svg>';
+  '<circle cx="50" cy="50" r="46" fill="rgba(20,22,25,0.30)"/>' +
+  '<circle cx="50" cy="50" r="43" fill="none" stroke="currentColor" stroke-width="10"/>' +
+  '<circle cx="50" cy="50" r="46.6" fill="none" stroke="#d5d9de" stroke-width="1.1" opacity="0.8"/>' +
+  '<circle cx="50" cy="50" r="38.4" fill="none" stroke="#d5d9de" stroke-width="1.1" opacity="0.8"/>' +
+  '<path d="M9 55 Q30 46 50 50 Q70 46 91 55 M50 58V88" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<circle cx="50" cy="52" r="12.5" fill="currentColor"/>' +
+  '<circle cx="50" cy="52" r="12.5" fill="none" stroke="#d5d9de" stroke-width="1.6" opacity="0.9"/>' +
+  '<circle cx="50" cy="52" r="5.5" fill="rgba(20,22,25,0.55)" stroke="#d5d9de" stroke-width="1.6" opacity="0.95"/>' +
+  '<rect x="46.5" y="2.5" width="7" height="11" rx="1" class="wheel__mark"/></svg>';
 
 /** Mobile driving controls: steering (wheel or left/right buttons, by layout), brake and accelerator. No handbrake, reverse, reset or gear buttons. Pause is a separate button in the top-right corner. */
 const DEFS: Def[] = [
@@ -62,8 +76,14 @@ export class TouchControls {
       if (d.id === 'wheel') {
         b.insertAdjacentHTML('beforeend', WHEEL_SVG);
         this.wheelEl = b;
-      } else if (d.id === 'left' || d.id === 'right') b.insertAdjacentHTML('beforeend', CHEVRON(d.id));
-      else b.textContent = d.label;
+      } else if (d.id === 'left' || d.id === 'right') b.insertAdjacentHTML('beforeend', ARROW(d.id));
+      else {
+        b.insertAdjacentHTML('beforeend', GRIP(d.id === 'accel' ? 5 : 3));
+        const lab = document.createElement('span');
+        lab.className = 'pedal__label';
+        lab.textContent = d.label;
+        b.append(lab);
+      }
       this.layer.append(b);
       this.buttons.set(d.id, b);
     }
