@@ -305,7 +305,7 @@ export class AppUI {
     fs.setAttribute('role', 'group');
     fs.setAttribute('aria-label', 'FPS settings');
     for (const n of FPS_OPTIONS) {
-      const b = button({ label: String(n), kind: 'secondary', onClick: () => this.choosePauseFps(n) });
+      const b = button({ label: `${n} FPS`, kind: 'secondary', onClick: () => this.choosePauseFps(n) });
       b.dataset.fps = String(n);
       this.pauseFps.set(n, b);
       fs.append(b);
@@ -332,7 +332,10 @@ export class AppUI {
     this.pauseNote.setAttribute('role', 'status');
     const exit = button({ label: 'Exit to menu', kind: 'secondary', icon: 'back', onClick: () => this.h.onExitToMenu() });
     exit.dataset.pause = 'exit';
-    panel.append(quick, groups, this.pauseNote, exit);
+    // The heading stays put; everything below it scrolls when the screen is short.
+    const scroll = el('div', 'pause__scroll');
+    scroll.append(quick, groups, this.pauseNote, exit);
+    panel.append(scroll);
     s.append(panel);
     this.screens.set('pause', s);
   }

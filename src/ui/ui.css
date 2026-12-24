@@ -1244,30 +1244,6 @@ body:not([data-screen='game']) #pause-btn {
   color: var(--c-amber);
 }
 
-/* Narrow phones (640 px and similar): a slimmer info panel so all five mode cards fit without scrolling */
-@media (max-width: 720px) {
-  .sel--modes .sel__info {
-    flex-basis: 140px;
-    padding: 10px;
-  }
-  .sel--modes .sel__row {
-    gap: 6px;
-    padding: 2px;
-  }
-  .sel-card--mode {
-    min-width: 70px;
-    padding: 8px 4px;
-  }
-  .sel-card--mode .sel-card__name {
-    font-size: 10.5px;
-    letter-spacing: 0.03em;
-  }
-  .sel-card--mode .sel-card__state {
-    font-size: 10px;
-    letter-spacing: 0.06em;
-  }
-}
-
 /* =====================================================================
    Five-colour identity. Silver, grey and racing red carry the interface in
    balanced amounts; green and amber stay small accents (state markers only).
@@ -1432,4 +1408,171 @@ body:not([data-screen='game']) #pause-btn {
 }
 #hud .hint {
   color: var(--c-amber); /* informational */
+}
+
+
+/* ---------- Game Mode screen (P1.6 final): no header strip, bigger cards with clear gaps ---------- */
+.sel--modes::before {
+  display: none;
+}
+.sel--modes .screen-head__title {
+  color: var(--c-white);
+}
+.sel--modes .screen-head .ui-btn {
+  background: var(--c-steel);
+  border-color: var(--c-silver);
+  color: var(--c-white);
+}
+.sel--modes .sel__row--modes {
+  --g: clamp(12px, 2vmin, 22px);
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: var(--g);
+  overflow-x: visible;
+  overflow-y: auto;
+  padding: 4px;
+  box-sizing: border-box;
+  max-height: 100%;
+  scroll-snap-type: none;
+}
+/* phones and small windows: three cards in the first row, two in the second, each large enough to read */
+.sel--modes .sel-card--mode {
+  flex: 0 0 calc((100% - 2 * var(--g)) / 3 - 1px);
+  min-width: 0;
+  max-width: none;
+  height: clamp(124px, 36vh, 210px);
+  padding: 10px 8px;
+  gap: 8px;
+}
+.sel--modes .sel-card--mode .sel-card__name {
+  font-size: clamp(12px, 1.45vw, 17px);
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  padding: 6px 4px;
+}
+.sel--modes .sel-card--mode .sel-card__state {
+  font-size: clamp(11px, 1.15vw, 14px);
+  letter-spacing: 0.08em;
+}
+.sel--modes .sel-card--mode .sel-card__art .ui-icon {
+  width: clamp(34px, 10vh, 72px);
+}
+/* wide windows: all five in one row, using the width */
+@media (min-width: 1100px) {
+  .sel--modes .sel-card--mode {
+    flex: 0 0 calc((100% - 4 * var(--g)) / 5 - 1px);
+    height: clamp(230px, 52vh, 380px);
+  }
+  .sel--modes .sel__info {
+    flex-basis: clamp(230px, 20vw, 260px);
+  }
+  .sel--modes .sel-card--mode .sel-card__art .ui-icon {
+    width: clamp(48px, 11vh, 80px);
+  }
+}
+@media (max-width: 720px) {
+  .sel--modes .sel__info {
+    flex-basis: 150px;
+    padding: 10px;
+  }
+}
+
+/* ---------- Pause menu (P1.6 final): one vertical column, heading fixed, the rest scrolls ---------- */
+.pause__panel {
+  width: min(92vw, 440px);
+  max-height: calc(100% - 16px);
+  overflow: hidden;
+  gap: 0;
+  padding: 0 0 14px;
+}
+.pause__title {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 11px 18px;
+  text-align: left;
+}
+.pause__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.pause__scroll > * {
+  flex-shrink: 0;
+}
+.pause__quick,
+.pause__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pause__scroll .ui-btn,
+.pause__group .segmented .ui-btn {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  padding: 0 12px;
+}
+.pause__group {
+  gap: 0;
+  padding: 0 0 10px;
+  background: var(--c-ink);
+  border: 1px solid var(--c-line);
+}
+.pause__group .pause__label {
+  margin-bottom: 10px;
+  padding: 5px 12px;
+}
+.pause__group .segmented {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px;
+  margin: 0;
+}
+.pause__group:nth-child(n + 2) .segmented {
+  grid-template-columns: none;
+}
+.pause .segmented .ui-btn.is-selected {
+  background: rgba(196, 22, 28, 0.22);
+  border-color: var(--c-red-hot);
+  box-shadow: inset 0 -3px 0 var(--c-green);
+  color: var(--c-white);
+}
+.pause__note {
+  min-height: 0;
+}
+.pause__note:empty {
+  display: none;
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__state {
+  color: var(--c-white);
+}
+@media (max-width: 720px) {
+  .sel__go {
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 6px;
+  }
+}
+/* every mode plate is two lines tall, so the art areas and plates line up across all five cards */
+.sel--modes .sel-card--mode .sel-card__name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-height: 2.65em;
+  box-sizing: content-box;
 }
