@@ -189,7 +189,7 @@ export class SelectScreens {
       const b = el('button', 'sel-card sel-card--map');
       b.type = 'button';
       b.dataset.map = d.id;
-      b.append(this.previewEl(d, 'sel-card__preview'), el('span', 'sel-card__name', d.name), el('span', 'sel-card__state', 'Select'));
+      b.append(this.previewEl(d, 'sel-card__preview'), el('span', 'sel-card__name', d.name), el('span', 'sel-card__state sel-card__state--ready', 'Select'));
       b.addEventListener('click', () => {
         if (this.sel.pickMap(d.id)) this.refreshMaps();
       });
@@ -329,7 +329,8 @@ export class SelectScreens {
     this.confirmTitle.textContent = d.name;
     this.confirmText.textContent = `${c.title}. ${d.description}`;
     this.rows(this.confirmFacts, mapFacts(d));
-    this.confirmStatus.textContent = '';
+    this.confirmStatus.textContent = 'Ready to start';
+    this.confirmStatus.dataset.state = 'ready';
     this.setStartLabel('Start driving');
     SelectScreens.enable(this.startBtn, true);
     this.setBackDisabled(false);
@@ -353,9 +354,11 @@ export class SelectScreens {
     SelectScreens.enable(this.startBtn, false);
     this.setBackDisabled(true);
     this.confirmStatus.textContent = 'Loading map...';
+    this.confirmStatus.dataset.state = 'busy';
     try {
       await this.sel.start((id) => this.h.onStartMap(id));
     } catch (e) {
+      this.confirmStatus.dataset.state = 'error';
       this.confirmStatus.textContent = `Could not load the map: ${e instanceof Error ? e.message : String(e)}`;
       this.setStartLabel('Try again');
       SelectScreens.enable(this.startBtn, true);

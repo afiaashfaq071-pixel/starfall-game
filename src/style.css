@@ -218,7 +218,7 @@ body {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
-  width: clamp(130px, 22vh, 190px);
+  width: clamp(146px, 24.6vh, 213px);
   aspect-ratio: 1;
 }
 .speedo__svg {
@@ -306,14 +306,14 @@ body {
 
   /* On touch screens the dial sits centred above Brake and Gas, clear of the car (middle), the wheel (left) and the pause button (top right). */
   .speedo {
-    width: clamp(100px, 28vh, 124px);
-    right: calc(max(32px, env(safe-area-inset-right)) + (96px + 20px + 80px - clamp(100px, 28vh, 124px)) / 2);
+    width: clamp(112px, 31vh, 139px);
+    right: calc(max(32px, env(safe-area-inset-right)) + (96px + 20px + 80px - clamp(112px, 31vh, 139px)) / 2);
     bottom: calc(max(18px, env(safe-area-inset-bottom)) + 96px + 12px);
   }
   @media (max-height: 420px) {
     .speedo {
-      width: clamp(88px, 26vh, 108px);
-      right: calc(max(32px, env(safe-area-inset-right)) + (84px + 20px + 70px - clamp(88px, 26vh, 108px)) / 2);
+      width: clamp(99px, 29vh, 121px);
+      right: calc(max(32px, env(safe-area-inset-right)) + (84px + 20px + 70px - clamp(99px, 29vh, 121px)) / 2);
       bottom: calc(18px + 84px + 8px);
     }
   }
@@ -379,8 +379,8 @@ body {
 #touch .wheel {
   bottom: var(--bottom);
   left: var(--edge);
-  width: 156px;
-  height: 156px;
+  width: 176px;
+  height: 176px;
   border-radius: 50%;
   background: transparent;
   border: none;
@@ -435,8 +435,8 @@ body {
     --gap: 20px;
   }
   #touch .wheel {
-    width: 124px;
-    height: 124px;
+    width: 140px;
+    height: 140px;
   }
   #touch .accel {
     width: 84px;

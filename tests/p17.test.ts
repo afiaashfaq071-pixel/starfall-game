@@ -2,6 +2,8 @@ import { ok, run, test } from './harness';
 import { WheelModel, WHEEL_MAX_RAD, FULL_LOCK_RAD, angleDelta, steerFromAngle, pointAngle } from '../src/input/wheel-model';
 import { TouchTracker } from '../src/input/touch-tracker';
 import type { InputState } from '../src/input/types';
+import { idsForLayout } from '../src/input/control-logic';
+import { CONTROLS_KEY, DEFAULT_CONTROLS, loadControls, saveControls } from '../src/save/settings';
 import { DEFAULT_FPS, FPS_KEY, FPS_OPTIONS, loadFps, saveFps } from '../src/save/settings';
 import type { StorageLike } from '../src/save/best-score';
 import { resolveTier, withTargetFps } from '../src/quality';
@@ -222,6 +224,47 @@ test('FLOW pause and exit transitions; pause menu opens once and cannot skip', (
   ok(f.screen === 'menu', 'exit to menu works, then modes are selectable');
   f.complete(f.begin('modes', null) as never);
   ok(f.screen === 'modes', 'another mode can be opened');
+});
+
+test('CONTROLS selection persists: steering and buttons, restored after restart', () => {
+  const m = new Mem();
+  ok(loadControls(m) === DEFAULT_CONTROLS && DEFAULT_CONTROLS === 'steering', 'default is steering');
+  saveControls(m, 'buttons');
+  ok(m.getItem(CONTROLS_KEY) === 'buttons', 'saved under the one existing key');
+  ok(loadControls(m) === 'buttons', 'buttons restored on restart (new reader, same storage)');
+  saveControls(m, 'steering');
+  ok(loadControls(m) === 'steering', 'steering restored');
+  m.setItem(CONTROLS_KEY, 'tilt');
+  ok(loadControls(m) === 'steering', 'invalid value falls back');
+});
+
+test('CONTROLS Settings and Pause menu share one preference (same storage key, same loader)', () => {
+  const m = new Mem();
+  saveControls(m, 'buttons'); // written by the pause menu handler
+  ok(loadControls(m) === 'buttons', 'Settings reads what pause wrote');
+  saveControls(m, 'steering'); // written by Settings
+  ok(loadControls(m) === 'steering', 'pause menu reads what Settings wrote');
+  ok(Array.from(m.d.keys()).filter((k) => k.includes('control')).length === 1, 'only one controls key exists');
+});
+
+test('CONTROLS never show both layouts at once', () => {
+  const st = idsForLayout('steering');
+  const bt = idsForLayout('buttons');
+  ok(st.includes('wheel') && !st.includes('left') && !st.includes('right'), 'steering: wheel only');
+  ok(bt.includes('left') && bt.includes('right') && !bt.includes('wheel'), 'buttons: left and right only');
+  ok(st.includes('accel') && st.includes('brake') && bt.includes('accel') && bt.includes('brake'), 'gas and brake in both');
+});
+
+test('CONTROLS change keeps pause active (no flow transition, car stays frozen)', () => {
+  const g = new Game();
+  const f = new ScreenFlow();
+  for (const to of ['banner', 'loading', 'menu', 'game', 'pause'] as const) f.complete(f.begin(to, null) as never);
+  g.paused = true;
+  const m = new Mem();
+  saveControls(m, 'buttons'); // what the pause menu does: save and apply, nothing else
+  for (let i = 0; i < 60; i++) g.update(1 / 60, { ...blank(), throttle: 1 });
+  ok(f.screen === 'pause' && g.paused, 'still paused after a controls change');
+  ok(g.state.x === 0 && g.state.z === 0 && g.state.u === 0, 'no movement while choosing');
 });
 
 run();

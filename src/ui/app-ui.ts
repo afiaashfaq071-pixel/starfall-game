@@ -76,6 +76,8 @@ export function describeTier(name: TierName): string {
  * It only shows and hides screens and reports button presses. Which screen may come next is decided by ScreenFlow.
  * Only one screen is ever visible: the current one fades out completely before the next fades in.
  */
+const CONTROL_CHOICES = [['steering', 'Steering'], ['buttons', 'Buttons']] as const;
+
 export class AppUI {
   private readonly screens = new Map<ScreenId, HTMLElement>();
   private current: ScreenId = 'splash';
@@ -115,6 +117,7 @@ export class AppUI {
   private controlNote!: HTMLElement;
   private readonly pauseQuality = new Map<TierName, HTMLButtonElement>();
   private readonly pauseFps = new Map<FpsOption, HTMLButtonElement>();
+  private readonly pauseControls = new Map<ControlLayout, HTMLButtonElement>();
   private pauseNote!: HTMLElement;
   private enterBtn!: HTMLButtonElement;
   private enterResolve: (() => void) | null = null;
@@ -284,8 +287,6 @@ export class AppUI {
     resume.dataset.pause = 'resume';
     const retry = button({ label: 'Retry', kind: 'secondary', icon: 'retry', onClick: () => this.h.onRetryRun() });
     retry.dataset.pause = 'retry';
-    panel.append(resume, retry);
-
     const q = el('div', 'pause__group');
     q.append(el('span', 'pause__label', 'Graphics quality'));
     const qs = el('div', 'segmented');
@@ -310,11 +311,28 @@ export class AppUI {
       fs.append(b);
     }
     f.append(fs);
+    // The same saved preference as Settings > Controls: one handler pair, one storage key.
+    const k = el('div', 'pause__group');
+    k.append(el('span', 'pause__label', 'Controls'));
+    const ks = el('div', 'segmented');
+    ks.setAttribute('role', 'group');
+    ks.setAttribute('aria-label', 'Driving controls');
+    for (const [id, label] of CONTROL_CHOICES) {
+      const b = button({ label, kind: 'secondary', onClick: () => this.chooseControls(id) });
+      b.dataset.controls = id;
+      this.pauseControls.set(id, b);
+      ks.append(b);
+    }
+    k.append(ks);
+    const groups = el('div', 'pause__groups');
+    groups.append(q, f, k);
+    const quick = el('div', 'pause__quick');
+    quick.append(resume, retry);
     this.pauseNote = el('p', 'ui-text pause__note');
     this.pauseNote.setAttribute('role', 'status');
     const exit = button({ label: 'Exit to menu', kind: 'secondary', icon: 'back', onClick: () => this.h.onExitToMenu() });
     exit.dataset.pause = 'exit';
-    panel.append(q, f, this.pauseNote, exit);
+    panel.append(quick, groups, this.pauseNote, exit);
     s.append(panel);
     this.screens.set('pause', s);
   }
@@ -351,6 +369,7 @@ export class AppUI {
       b.setAttribute('aria-pressed', n === f ? 'true' : 'false');
     }
     this.refreshQuality();
+    this.refreshControls();
   }
 
   private buildShowroom(): void {
@@ -378,15 +397,15 @@ export class AppUI {
     // Right column: organised sections. All are "coming soon" for now.
     const right = el('div', 'menu__right');
     right.append(
-      this.tile('store', 'Store', () => this.h.onFeature('store')),
-      this.tile('flag', 'Challenges', () => this.h.onFeature('challenges')),
+      this.tile('store', 'Store', () => this.h.onFeature('store'), 'ui-tile--soon'),
+      this.tile('flag', 'Challenges', () => this.h.onFeature('challenges'), 'ui-tile--soon'),
       this.tile('chart', 'Progress', () => this.h.onFeature('progress')),
-      this.tile('diamond', 'Premium', () => this.h.onFeature('premium'), 'ui-tile--accent'),
+      this.tile('diamond', 'Premium', () => this.h.onFeature('premium'), 'ui-tile--accent ui-tile--soon'),
     );
 
     // Bottom left: settings (real) and rewards (coming soon).
     const left = el('div', 'menu__left');
-    left.append(this.tile('gear', 'Settings', () => this.h.onNavigate('settings')), this.tile('gift', 'Rewards', () => this.h.onFeature('rewards')));
+    left.append(this.tile('gear', 'Settings', () => this.h.onNavigate('settings'), 'ui-tile--ready'), this.tile('gift', 'Rewards', () => this.h.onFeature('rewards'), 'ui-tile--soon'));
 
     // Bottom centre: placeholder note and development button.
     const mid = el('div', 'menu__mid');
@@ -490,7 +509,7 @@ export class AppUI {
     const cseg = el('div', 'segmented');
     cseg.setAttribute('role', 'group');
     cseg.setAttribute('aria-label', 'Touch control layout');
-    for (const [id, label] of [['steering', 'Steering'], ['buttons', 'Buttons']] as const) {
+    for (const [id, label] of CONTROL_CHOICES) {
       const b = button({ label, kind: 'secondary', onClick: () => this.chooseControls(id) });
       b.dataset.controls = id;
       this.controlButtons.set(id, b);
@@ -526,8 +545,10 @@ export class AppUI {
   refreshControls(): void {
     const cur = this.h.getControls();
     setSelected(this.controlButtons.values(), this.controlButtons.get(cur) ?? null);
+    setSelected(this.pauseControls.values(), this.pauseControls.get(cur) ?? null);
+    for (const [id, b] of this.pauseControls) b.setAttribute('aria-pressed', id === cur ? 'true' : 'false');
     this.controlNote.textContent =
-      cur === 'steering' ? 'Steering: drag the wheel left or right. Touch screens only; keyboard controls are unchanged.' : 'Buttons: left and right buttons. Touch screens only; keyboard controls are unchanged.';
+      cur === 'steering' ? 'Steering: turn the wheel with your finger. Touch screens only; keyboard controls are unchanged.' : 'Buttons: left and right buttons. Touch screens only; keyboard controls are unchanged.';
   }
 
   private async chooseQuality(name: TierName): Promise<void> {

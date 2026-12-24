@@ -5,10 +5,10 @@
  */
 :root {
   --c-black: #000000;
-  --c-ink: #050506;
-  --c-graphite: #121316;
-  --c-steel: #1c1e23;
-  --c-line: #3a3e45;
+  --c-ink: #17191d;
+  --c-graphite: #212429;
+  --c-steel: #31353b;
+  --c-line: #7b818a;
   --c-silver: #c9cdd2;
   --c-silver-dim: #8a9099;
   --c-white: #f1f2f4;
@@ -647,7 +647,7 @@
 
 /* ---------- settings ---------- */
 .settings {
-  background: rgba(0, 0, 0, 0.86);
+  background: rgba(28, 30, 34, 0.94);
 }
 .settings__panel {
   position: absolute;
@@ -707,7 +707,7 @@
   padding-right: max(16px, env(safe-area-inset-right));
 }
 .soon {
-  background: rgba(0, 0, 0, 0.82);
+  background: rgba(28, 30, 34, 0.94);
 }
 .fail {
   background: var(--c-black);
@@ -728,7 +728,7 @@
 
 /* ---------- P1.5: game mode, map, level, challenge and confirmation screens ---------- */
 .sel {
-  background: rgba(0, 0, 0, 0.84); /* the showroom stays faintly visible behind, so the screen feels part of it */
+  background: rgba(28, 30, 34, 0.94); /* the showroom stays faintly visible behind, so the screen feels part of it */
 }
 .sel__body {
   position: absolute;
@@ -862,7 +862,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  background: linear-gradient(180deg, var(--c-ink), var(--c-black));
+  background: var(--c-ink);
   border-bottom: 2px solid var(--c-line);
   color: var(--c-silver);
 }
@@ -1097,13 +1097,28 @@ body:not([data-screen='game']) #pause-btn {
 .pause {
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.62);
+  background: rgba(10, 11, 13, 0.62);
+}
+.pause__quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pause__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.pause__group .ui-btn {
+  padding: 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
 }
 .pause__panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(88vw, 380px);
+  width: min(94vw, 560px);
   max-height: calc(100% - 16px);
   overflow: auto;
   padding: 14px 16px;
@@ -1135,7 +1150,7 @@ body:not([data-screen='game']) #pause-btn {
   min-height: 40px;
   justify-content: center;
 }
-.pause__group:nth-of-type(2) .segmented {
+.pause__group:nth-child(n + 2) .segmented {
   grid-template-columns: repeat(2, 1fr);
 }
 .pause__note {
@@ -1251,4 +1266,170 @@ body:not([data-screen='game']) #pause-btn {
     font-size: 10px;
     letter-spacing: 0.06em;
   }
+}
+
+/* =====================================================================
+   Five-colour identity. Silver, grey and racing red carry the interface in
+   balanced amounts; green and amber stay small accents (state markers only).
+   - grey: panel, card and button surfaces
+   - silver: borders, name plates, rules and headings
+   - red: primary actions, top bars and the selected state
+   ===================================================================== */
+.ui-btn--secondary {
+  background: var(--c-steel);
+  border-color: var(--c-silver);
+  color: var(--c-white);
+}
+.ui-btn--secondary:hover {
+  background: #3c4148;
+}
+.ui-panel {
+  border-left-color: var(--c-silver-dim);
+  border-right-color: var(--c-silver-dim);
+  border-bottom-color: var(--c-silver-dim);
+}
+.sel-card,
+.ui-tile {
+  border-color: var(--c-silver-dim);
+}
+.ui-tile,
+.ui-chip {
+  background: var(--c-graphite);
+}
+.sel-card {
+  background: var(--c-steel);
+}
+.sel-card__art {
+  background: var(--c-ink);
+  border-bottom: 3px solid var(--c-silver);
+}
+/* silver name plate under each card: a plate like a number plate, dark text */
+.sel-card__name {
+  align-self: stretch;
+  margin: 0 -2px;
+  padding: 5px 4px;
+  background: var(--c-silver);
+  color: var(--c-ink);
+}
+.sel-card--mode.is-selected .sel-card__name,
+.sel-card.is-selected .sel-card__name {
+  background: var(--c-red-hot);
+  color: var(--c-white);
+  box-shadow: none;
+}
+/* Coming soon has no header: just a slim silver rule with a red lead */
+.soon::before {
+  height: 6px !important;
+  border-bottom: none !important;
+  background: linear-gradient(90deg, var(--c-red) 0 12%, var(--c-silver) 12% 100%) !important;
+}
+
+/* Sub-screens carry a silver header band (dark title) with a racing-red rule under it. */
+.settings::before,
+.sel::before,
+.soon::before,
+.garage::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(var(--edge) + 44px + 4px + env(safe-area-inset-top, 0px));
+  background: var(--c-silver);
+  border-bottom: 4px solid var(--c-red);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.settings .screen-head,
+.sel .screen-head,
+.soon .screen-head,
+.garage .screen-head {
+  z-index: 1;
+}
+.settings .screen-head__title,
+.sel .screen-head__title,
+.soon .screen-head__title,
+.garage .screen-head__title {
+  color: var(--c-ink);
+}
+.settings .screen-head .ui-btn,
+.sel .screen-head .ui-btn,
+.soon .screen-head .ui-btn,
+.garage .screen-head .ui-btn {
+  background: var(--c-ink);
+  border-color: var(--c-ink);
+  color: var(--c-white);
+}
+.pause__panel {
+  border-left-color: var(--c-silver);
+  border-right-color: var(--c-silver);
+  border-bottom-color: var(--c-silver);
+}
+.pause__title {
+  margin: -14px -16px 4px;
+  padding: 9px 16px;
+  background: var(--c-silver);
+  color: var(--c-ink);
+}
+
+/* Racing-red section labels: panel titles read as red tags with white text */
+.sel__info .ui-title,
+.settings__panel .ui-title {
+  display: block;
+  margin-left: calc(-1 * clamp(10px, 2.4vmin, 20px));
+  margin-right: calc(-1 * clamp(10px, 2.4vmin, 20px));
+  padding: 6px clamp(10px, 2.4vmin, 20px);
+  background: var(--c-red);
+  color: var(--c-white);
+}
+.settings__panel .ui-title {
+  margin-left: calc(-1 * clamp(16px, 4vmin, 28px));
+  margin-right: calc(-1 * clamp(16px, 4vmin, 28px));
+  padding-left: clamp(16px, 4vmin, 28px);
+}
+.pause__label {
+  display: block;
+  padding: 3px 8px;
+  background: var(--c-red);
+  color: var(--c-white);
+}
+
+/* Small state markers. Green = available, ready, successful. Amber = planned, coming soon, informational. */
+.ui-tile {
+  position: relative;
+}
+.ui-tile--soon::after,
+.ui-tile--ready::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.ui-tile--soon::after {
+  background: var(--c-amber);
+}
+.ui-tile--ready::after {
+  background: var(--c-green);
+}
+.profile__sub {
+  color: var(--c-amber);
+}
+.sel-card--map .sel-card__state--ready {
+  color: var(--c-green);
+}
+.sel-card--map.is-selected .sel-card__state--ready {
+  color: var(--c-red-hot);
+}
+.sel__status[data-state='ready'] {
+  color: var(--c-green);
+}
+.sel__status[data-state='busy'],
+.sel__status[data-state='error'] {
+  color: var(--c-amber);
+}
+#hud .hint {
+  color: var(--c-amber); /* informational */
 }
