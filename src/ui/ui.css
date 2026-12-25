@@ -1576,3 +1576,251 @@ body:not([data-screen='game']) #pause-btn {
   min-height: 2.65em;
   box-sizing: content-box;
 }
+
+/* =====================================================================
+   Design quality pass (P1.6): surfaces and type carry the hierarchy, not outlines.
+   - no white rectangle around each control; contrast between surfaces instead
+   - borders stay only where they mark an interactive edge: focus rings,
+     the Enter control, and the translucent driving controls over the 3D scene
+   - one-word motion only: colour and a small press scale, 120 ms, no pulsing
+   ===================================================================== */
+:root {
+  --c-surface: #272a30; /* raised grey surface on the charcoal background */
+  --c-surface-hi: #343840; /* hover */
+  --c-well: #1c1e22; /* recessed areas: icon wells, inputs */
+}
+
+/* buttons: filled surfaces, no outline */
+.ui-btn,
+.ui-btn--secondary,
+.ui-btn--primary {
+  border-color: transparent;
+}
+.ui-btn--secondary {
+  background: var(--c-surface);
+  color: var(--c-white);
+}
+.ui-btn--secondary:hover {
+  background: var(--c-surface-hi);
+  border-color: transparent;
+}
+.ui-btn:focus-visible,
+.ui-tile:focus-visible,
+.sel-card:focus-visible,
+.enter-btn:focus-visible {
+  outline: 2px solid var(--c-silver);
+  outline-offset: 2px;
+}
+.ui-btn[aria-disabled='true'] {
+  border-style: solid;
+  border-color: transparent;
+  opacity: 0.45;
+}
+.ui-btn.is-selected,
+.pause .segmented .ui-btn.is-selected {
+  background: var(--c-red);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--c-white);
+}
+.pause .segmented .ui-btn.is-selected {
+  box-shadow: inset 0 -3px 0 var(--c-green);
+}
+.ui-btn:active,
+.ui-tile:active,
+.sel-card:active {
+  transform: scale(0.98);
+}
+.ui-btn,
+.ui-tile,
+.sel-card {
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 80ms var(--ease);
+}
+
+/* panels, tiles, chips, profile, toast: surface only */
+.ui-panel {
+  border: none;
+  border-top: 3px solid var(--c-red);
+  background: var(--c-graphite);
+}
+.profile,
+.ui-chip,
+.ui-tile,
+.menu__toast {
+  border: none;
+  background: var(--c-surface);
+}
+.ui-tile:hover {
+  background: var(--c-surface-hi);
+}
+.ui-tile--accent {
+  border: none;
+  background: var(--c-red-deep);
+}
+.profile__avatar {
+  border: none;
+  background: var(--c-well);
+}
+.map-preview {
+  border: none;
+}
+.settings__list,
+.settings__row {
+  border: none;
+}
+.settings__row {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.settings__tag {
+  border: none;
+  padding: 0;
+}
+.pause__group,
+.pause__panel {
+  border: none;
+}
+.pause__panel {
+  border-top: 3px solid var(--c-red);
+}
+.pause__group {
+  background: var(--c-graphite);
+}
+.pause__group .pause__label {
+  background: transparent;
+  color: var(--c-silver);
+  padding: 8px 12px 4px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* section labels: sentence case, no red bars on every heading */
+.sel__info .ui-title,
+.settings__panel .ui-title {
+  background: transparent;
+  color: var(--c-white);
+  padding: 0;
+  margin-left: 0;
+  margin-right: 0;
+}
+.sel__info .ui-title {
+  border-top: 3px solid var(--c-red);
+  padding-top: 10px;
+}
+
+/* planned / ready markers are text colour only, no corner dots */
+.ui-tile--soon::after,
+.ui-tile--ready::after {
+  display: none;
+}
+.ui-tile--soon .ui-tile__label {
+  color: var(--c-amber);
+}
+.ui-tile--ready .ui-tile__label {
+  color: var(--c-white);
+}
+
+/* the loading marker is steady, not blinking */
+.loading__tick {
+  animation: none;
+}
+
+/* ---------- Game Mode cards: grey surfaces, red identity, green available, amber planned ---------- */
+.sel--modes .sel-card--mode {
+  background: var(--c-surface);
+  border: none;
+  border-radius: var(--radius);
+  position: relative;
+  overflow: hidden;
+  padding-bottom: 14px;
+}
+.sel--modes .sel-card--mode::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--c-green);
+}
+.sel--modes .sel-card--mode.is-planned::after {
+  background: var(--c-amber);
+}
+.sel--modes .sel-card--mode:hover {
+  background: var(--c-surface-hi);
+}
+.sel--modes .sel-card--mode .sel-card__art {
+  background: var(--c-well);
+  border: none;
+}
+.sel--modes .sel-card--mode .sel-card__art .ui-icon {
+  color: var(--c-red-hot);
+}
+.sel--modes .sel-card--mode.is-planned .sel-card__art .ui-icon {
+  color: var(--c-amber);
+  opacity: 0.85;
+}
+.sel--modes .sel-card--mode .sel-card__name,
+.sel--modes .sel-card--mode.is-selected .sel-card__name {
+  background: transparent;
+  color: var(--c-white);
+  box-shadow: none;
+}
+.sel--modes .sel-card--mode .sel-card__state--ready {
+  color: var(--c-green);
+  font-weight: 700;
+}
+.sel--modes .sel-card--mode .sel-card__state--planned {
+  color: var(--c-amber);
+  font-weight: 700;
+}
+.sel--modes .sel-card--mode.is-selected {
+  background: var(--c-red);
+  border: none;
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__art {
+  background: var(--c-red-deep);
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__art .ui-icon {
+  color: var(--c-white);
+  opacity: 1;
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__state {
+  color: var(--c-white);
+}
+
+/* map cards and other selection cards: same rule, no outline */
+.sel-card {
+  border: none;
+  background: var(--c-surface);
+}
+.sel-card:hover {
+  background: var(--c-surface-hi);
+}
+.sel-card.is-selected {
+  background: var(--c-red);
+  border: none;
+  box-shadow: none;
+}
+.sel-card--map .sel-card__name {
+  background: transparent;
+  color: var(--c-white);
+}
+.sel-card.is-selected .sel-card__state--ready {
+  color: var(--c-white);
+}
+
+/* header bands: dark, not silver; Back is a filled control */
+.pause__title,
+.sel__head .ui-title {
+  background: transparent;
+  color: var(--c-white);
+}
+.sel .sel__back,
+.sel .ui-btn--ghost,
+.sel__head .ui-btn {
+  border-color: transparent;
+  background: var(--c-surface);
+}

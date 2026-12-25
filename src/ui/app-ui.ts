@@ -283,9 +283,9 @@ export class AppUI {
     s.setAttribute('aria-modal', 'true');
     const panel = el('div', 'ui-panel pause__panel');
     panel.append(el('h2', 'pause__title', 'Paused'));
-    const resume = button({ label: 'Resume', kind: 'primary', icon: 'play', onClick: () => this.h.onResume() });
+    const resume = button({ label: 'Resume', kind: 'primary', onClick: () => this.h.onResume() });
     resume.dataset.pause = 'resume';
-    const retry = button({ label: 'Retry', kind: 'secondary', icon: 'retry', onClick: () => this.h.onRetryRun() });
+    const retry = button({ label: 'Retry', kind: 'secondary', onClick: () => this.h.onRetryRun() });
     retry.dataset.pause = 'retry';
     const q = el('div', 'pause__group');
     q.append(el('span', 'pause__label', 'Graphics quality'));
@@ -330,7 +330,7 @@ export class AppUI {
     quick.append(resume, retry);
     this.pauseNote = el('p', 'ui-text pause__note');
     this.pauseNote.setAttribute('role', 'status');
-    const exit = button({ label: 'Exit to menu', kind: 'secondary', icon: 'back', onClick: () => this.h.onExitToMenu() });
+    const exit = button({ label: 'Exit to menu', kind: 'secondary', onClick: () => this.h.onExitToMenu() });
     exit.dataset.pause = 'exit';
     // The heading stays put; everything below it scrolls when the screen is short.
     const scroll = el('div', 'pause__scroll');
@@ -417,8 +417,8 @@ export class AppUI {
     // Bottom right: garage and the main action.
     const act = el('div', 'menu__actions');
     act.append(
-      button({ label: 'Garage', kind: 'secondary', icon: 'car', onClick: () => this.h.onNavigate('garage') }),
-      button({ label: 'Play', kind: 'primary', icon: 'play', onClick: () => this.h.onPlay() }),
+      button({ label: 'Garage', kind: 'secondary', onClick: () => this.h.onNavigate('garage') }),
+      button({ label: 'Play', kind: 'primary', onClick: () => this.h.onPlay() }),
     );
 
     this.toast = el('div', 'menu__toast');
@@ -443,7 +443,7 @@ export class AppUI {
     ]) {
       rows.append(el('dt', undefined, k), el('dd', undefined, v));
     }
-    panel.append(el('p', 'menu__note', 'Selected car'), this.garageTitle, this.garageNote, rows, button({ label: 'Modification', kind: 'secondary', icon: 'wrench', small: true, onClick: () => this.h.onFeature('modification') }));
+    panel.append(el('p', 'menu__note', 'Selected car'), this.garageTitle, this.garageNote, rows, button({ label: 'Modification', kind: 'secondary', small: true, onClick: () => this.h.onFeature('modification') }));
 
     const strip = el('div', 'garage__cards');
     strip.setAttribute('role', 'group');
@@ -600,7 +600,7 @@ export class AppUI {
     this.errorText = el('p', 'ui-text');
     const row = el('div', 'fail__row');
     row.append(
-      button({ label: 'Try again', kind: 'primary', icon: 'retry', onClick: () => this.h.onRetry() }),
+      button({ label: 'Try again', kind: 'primary', onClick: () => this.h.onRetry() }),
       button({ label: 'Reload page', kind: 'secondary', onClick: () => window.location.reload() }),
     );
     panel.append(el('h2', 'ui-title', 'Could not start'), this.errorText, row);

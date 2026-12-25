@@ -92,7 +92,7 @@ export class SelectScreens {
   }
 
   private action(info: HTMLElement, label: string, onClick: () => void): HTMLButtonElement {
-    const b = button({ label, kind: 'primary', icon: 'play', onClick });
+    const b = button({ label, kind: 'primary', onClick });
     b.classList.add('sel__go');
     info.append(b);
     return b;
@@ -111,7 +111,7 @@ export class SelectScreens {
     row.setAttribute('role', 'group');
     row.setAttribute('aria-label', 'Game modes');
     for (const c of MODE_CATEGORIES) {
-      const b = el('button', 'sel-card sel-card--mode');
+      const b = el('button', `sel-card sel-card--mode ${c.kind === 'maps' ? 'is-available' : 'is-planned'}`);
       b.type = 'button';
       b.dataset.mode = c.id;
       const art = el('span', 'sel-card__art');
