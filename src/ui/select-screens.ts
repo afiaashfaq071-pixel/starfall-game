@@ -4,6 +4,7 @@
  */
 import { button, el, setSelected } from './components';
 import { ICONS } from './icons';
+import { modeArt } from './mode-art';
 import {
   MODE_CATEGORIES, challengeSlots, getCategory, mapFacts, mapsForCategory, previewFor, timeTrialLevels, Selection,
   type ModeCategory, type ModeId,
@@ -115,7 +116,7 @@ export class SelectScreens {
       b.type = 'button';
       b.dataset.mode = c.id;
       const art = el('span', 'sel-card__art');
-      art.insertAdjacentHTML('beforeend', ICONS[c.icon]);
+      art.insertAdjacentHTML('beforeend', modeArt(c.id));
       b.append(art, el('span', 'sel-card__name', c.title), el('span', `sel-card__state sel-card__state--${c.kind === 'maps' ? 'ready' : 'planned'}`, c.status));
       b.addEventListener('click', () => this.pickMode(c));
       this.modeCards.set(c.id, b);
@@ -173,6 +174,15 @@ export class SelectScreens {
     e.style.setProperty('--pv-ground', p.ground);
     e.setAttribute('aria-hidden', 'true');
     e.append(el('span', 'map-preview__ridge'), el('span', 'map-preview__ground'), el('span', 'map-preview__wx'));
+    // location thumbnail (public/assets/maps/<id>.jpg); the colour preview stays underneath if it fails to load
+    const img = document.createElement('img');
+    img.className = 'map-preview__img';
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.src = `/assets/maps/${d.id}.jpg`;
+    img.addEventListener('error', () => img.remove());
+    e.append(img);
     return e;
   }
 
@@ -184,6 +194,7 @@ export class SelectScreens {
     this.mapTitle.textContent = c.title;
     this.mapRow.setAttribute('aria-label', `${c.title} maps`);
     this.mapRow.replaceChildren();
+    this.mapRow.dataset.count = String(maps.length);
     this.mapCards.clear();
     for (const d of maps) {
       const b = el('button', 'sel-card sel-card--map');

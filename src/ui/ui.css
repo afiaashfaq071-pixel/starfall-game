@@ -1441,7 +1441,7 @@ body:not([data-screen='game']) #pause-btn {
   flex: 0 0 calc((100% - 2 * var(--g)) / 3 - 1px);
   min-width: 0;
   max-width: none;
-  height: clamp(124px, 36vh, 210px);
+  height: clamp(124px, 36.5vh, 210px);
   padding: 10px 8px;
   gap: 8px;
 }
@@ -1823,4 +1823,299 @@ body:not([data-screen='game']) #pause-btn {
 .sel__head .ui-btn {
   border-color: transparent;
   background: var(--c-surface);
+}
+
+/* =====================================================================
+   Final colour and thumbnail refinement (P1.6)
+   Red, green and silver share the interface; grey carries surfaces; amber only for planned.
+   ===================================================================== */
+:root {
+  --c-silver: #c0c0c0;
+}
+
+/* ---------- map thumbnails ---------- */
+.map-preview__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left bottom; /* keeps the location label baked into the artwork */
+  display: block;
+}
+.map-preview__ridge,
+.map-preview__ground,
+.map-preview__wx {
+  z-index: 0;
+}
+.sel__row--maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(100px, 28%, 280px), 1fr));
+  align-content: center;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: 100%;
+  scroll-snap-type: none;
+}
+.sel__row--maps[data-count='4'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 1100px) {
+  .sel__row--maps[data-count='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.sel-card--map {
+  max-width: none;
+  min-width: 0;
+  height: auto;
+  padding: 0 0 8px;
+  gap: 6px;
+  overflow: hidden;
+}
+.sel-card--map .sel-card__preview {
+  flex: 0 0 auto;
+  aspect-ratio: 3 / 2;
+  min-height: 0;
+  width: 100%;
+}
+.sel-card--map .sel-card__name {
+  font-size: clamp(13px, 2.6vmin, 18px);
+}
+.sel-card--map.is-selected .map-preview {
+  box-shadow: inset 0 -4px 0 var(--c-green);
+}
+.confirm__art {
+  border: none;
+  height: 100%;
+}
+.confirm__art .map-preview__img {
+  object-position: center bottom;
+}
+
+/* ---------- Game Mode cards: illustrated art area ---------- */
+.sel--modes .sel-card--mode .sel-card__art {
+  padding: 0;
+  overflow: hidden;
+  background: var(--c-well);
+  position: relative;
+  min-height: 0;
+}
+.sel--modes .sel-card--mode .mode-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sel--modes .sel-card--mode {
+  padding: 0 0 10px;
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__art {
+  background: var(--c-red-deep);
+}
+
+/* ---------- colour balance ---------- */
+/* silver: header strip of the information panels and pause menu, Back control */
+.sel__info .ui-title,
+.pause__title {
+  background: var(--c-silver);
+  color: var(--c-ink);
+  padding: 8px 12px;
+  margin: 0;
+  border-top: none;
+}
+.sel .sel__back,
+.sel__head .ui-btn {
+  background: var(--c-silver);
+  color: var(--c-ink);
+}
+.sel .sel__back:hover,
+.sel__head .ui-btn:hover {
+  background: #d4d4d4;
+}
+.sel .sel__back .ui-icon,
+.sel__head .ui-btn .ui-icon {
+  color: var(--c-ink);
+}
+/* green: go-ahead actions */
+.sel__go,
+.ui-btn--go {
+  background: var(--c-green);
+  color: var(--c-ink);
+  border-color: transparent;
+}
+.sel__go:hover {
+  background: #45ad70;
+}
+.sel__go[aria-disabled='true'] {
+  background: var(--c-green);
+  opacity: 0.4;
+}
+.sel .sel__row--modes .sel-card--mode.is-available .sel-card__state {
+  color: var(--c-green);
+}
+.pause [data-pause='resume'] {
+  background: var(--c-green);
+  color: var(--c-ink);
+}
+.pause [data-pause='exit'] {
+  background: var(--c-red-deep);
+}
+.pause [data-pause='retry'] {
+  background: var(--c-silver);
+  color: var(--c-ink);
+}
+.pause__label {
+  color: var(--c-silver);
+}
+/* main menu: Settings tile is ready (green), Garage is silver, Play stays racing red */
+.ui-tile--ready {
+  background: var(--c-green);
+}
+.ui-tile--ready .ui-tile__label,
+.ui-tile--ready .ui-icon {
+  color: var(--c-ink);
+}
+.menu__actions .ui-btn--secondary {
+  background: var(--c-silver);
+  color: var(--c-ink);
+}
+.menu__actions .ui-btn--secondary:hover {
+  background: #d4d4d4;
+}
+
+/* mode cards: give the illustration most of the card */
+.sel--modes .sel-card--mode {
+  padding-bottom: 8px;
+  gap: 4px;
+}
+.sel--modes .sel-card--mode .sel-card__name {
+  padding: 2px 4px 0;
+}
+.sel--modes .sel-card--mode .sel-card__art {
+  flex: 1 1 0;
+  min-height: 60px;
+}
+.sel--modes .sel-card--mode .sel-card__state {
+  padding-bottom: 6px;
+}
+
+/* short landscape screens: wider thumbnails, name only, so three or four maps fit without scrolling */
+@media (max-height: 450px) {
+  .sel-card--map .sel-card__preview {
+    aspect-ratio: 16 / 9;
+  }
+  .sel-card--map .sel-card__state {
+    display: none;
+  }
+  .sel-card--map {
+    padding-bottom: 6px;
+    gap: 4px;
+  }
+  .sel-card--map .sel-card__name {
+    font-size: clamp(11px, 3vmin, 14px);
+  }
+}
+
+/* four maps on a short landscape screen: two rows that share the available height */
+@media (max-height: 450px) {
+  .sel__row--maps[data-count='4'] {
+    height: 100%;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    align-content: stretch;
+  }
+  .sel__row--maps[data-count='4'] .sel-card--map {
+    height: 100%;
+    min-height: 0;
+  }
+  .sel__row--maps[data-count='4'] .sel-card--map .sel-card__preview {
+    flex: 1 1 0;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+}
+.sel-card--map .sel-card__name {
+  box-sizing: border-box;
+  padding: 0 4px;
+  background: transparent;
+}
+.sel--modes .sel-card--mode .sel-card__name {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.sel-card .sel-card__name {
+  margin: 0;
+}
+
+/* green share: ready mode cards get a green plate, selected options a green base bar */
+.sel--modes .sel-card--mode.is-available:not(.is-selected) {
+  background: var(--c-green);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected):hover {
+  background: #45ad70;
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__name,
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__state {
+  color: var(--c-ink);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected)::after {
+  background: var(--c-red);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__art {
+  background: var(--c-ink);
+}
+.ui-btn.is-selected {
+  box-shadow: inset 0 -4px 0 var(--c-green);
+}
+.sel__go[aria-disabled='true'] {
+  opacity: 0.65;
+}
+.sel-card--map.is-selected {
+  box-shadow: inset 0 -4px 0 var(--c-green);
+}
+.sel-card--map:not(.is-selected) .sel-card__state--ready {
+  color: var(--c-green);
+}
+
+/* balance: red art well, grey name, green state bar (replaces the full green plate) */
+.sel--modes .sel-card--mode.is-available:not(.is-selected) {
+  background: var(--c-surface);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected):hover {
+  background: var(--c-surface-hi);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__name {
+  color: var(--c-white);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__state {
+  background: var(--c-green);
+  color: var(--c-ink);
+  align-self: stretch;
+  padding: 5px 4px;
+  margin-bottom: 0;
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__art {
+  background: var(--c-red);
+}
+.sel--modes .sel-card--mode.is-available:not(.is-selected)::after {
+  display: none;
+}
+.sel--modes .sel-card--mode.is-available {
+  padding-bottom: 0;
+}
+.sel--modes .sel-card--mode.is-available .mode-art > rect:first-child {
+  fill: var(--c-red-deep);
+}
+.sel--modes .sel-card--mode.is-available .mode-art > rect:nth-child(2) {
+  fill: var(--c-red);
+}
+
+/* chosen option in Settings and the pause menu: green fill */
+.settings .ui-btn.is-selected,
+.pause .ui-btn.is-selected,
+.pause .segmented .ui-btn.is-selected {
+  background: var(--c-green);
+  color: var(--c-ink);
+  box-shadow: none;
 }
