@@ -2288,3 +2288,255 @@ body:not([data-screen='game']) #pause-btn {
 .sel--modes .sel-card--mode {
   justify-content: space-between;
 }
+
+/* =====================================================================
+   P1.8: simpler selection flow. Horizontal cards, compact header, small PLAY button.
+   ===================================================================== */
+:root {
+  --head-h: 40px;
+}
+
+/* ---------- loading: no percentage, ENTER without an outline ---------- */
+.loading__percent {
+  display: none;
+}
+.enter-btn {
+  border: none;
+  background: transparent;
+  padding: 10px 26px;
+}
+.enter-btn:hover {
+  background: transparent;
+  color: var(--c-white);
+}
+.enter-btn:active {
+  background: transparent;
+  transform: scale(0.97);
+}
+
+/* ---------- compact main menu ---------- */
+.menu__actions .ui-btn--primary {
+  font-size: calc(var(--menu-font) + 3px);
+  letter-spacing: 0.2em;
+}
+.ui-tile {
+  gap: 2px;
+}
+
+/* ---------- headers: solid black, lower, same title, Back and red line ---------- */
+.settings::before,
+.sel::before,
+.soon::before,
+.garage::before {
+  background: var(--c-black) !important;
+  height: calc(var(--edge) + var(--head-h) + 6px + env(safe-area-inset-top, 0px)) !important;
+}
+.settings .screen-head .ui-btn,
+.sel .screen-head .ui-btn,
+.soon .screen-head .ui-btn,
+.garage .screen-head .ui-btn {
+  min-height: var(--head-h);
+  height: var(--head-h);
+  padding: 0 14px;
+  font-size: 13px;
+}
+.settings .screen-head__title,
+.sel .screen-head__title,
+.soon .screen-head__title,
+.garage .screen-head__title {
+  font-size: clamp(14px, 3vmin, 19px);
+}
+.sel .screen-head {
+  gap: 12px;
+}
+
+/* ---------- selection screens: cards on top, a small PLAY button under them ---------- */
+.sel__body {
+  top: calc(var(--edge) + var(--head-h) + 14px + env(safe-area-inset-top, 0px));
+  flex-direction: column;
+  gap: 8px;
+}
+.sel__main {
+  flex: 1 1 auto;
+  overflow: hidden;
+  align-items: center;
+}
+.sel__info.ui-panel {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 0 4px;
+  background: transparent;
+  border: none;
+  overflow: visible;
+}
+.sel__info > :not(.sel__go):not(.menu__note) {
+  display: none;
+}
+.sel__info .menu__note {
+  display: block;
+  margin: 0;
+}
+.sel__go {
+  width: auto;
+  min-width: 132px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 28px;
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  background: var(--c-red);
+  color: var(--c-white);
+}
+.sel__go:hover {
+  background: var(--c-red-hot);
+}
+.sel__go[aria-disabled='true'] {
+  visibility: hidden;
+  opacity: 1;
+}
+.sel__go .ui-icon {
+  display: none;
+}
+
+/* one row of cards, never wrapped; sideways scrolling inside the row only */
+.sel__row--modes,
+.sel__row--maps,
+.sel__row--maps[data-count] {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 4px 10px;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  grid-template-columns: none;
+  grid-template-rows: none;
+}
+.sel__row--modes .sel-card--mode,
+.sel__row--maps .sel-card--map {
+  flex: 0 0 auto;
+  scroll-snap-align: center;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+}
+.sel__row--modes .sel-card--mode {
+  width: clamp(168px, 17.5vw, 240px);
+}
+.sel__row--maps .sel-card--map {
+  width: clamp(200px, 23vw, 300px);
+}
+.sel--modes .sel-card--mode .sel-card__art {
+  aspect-ratio: 16 / 9;
+}
+.sel-card--map .sel-card__preview,
+.sel__row--maps[data-count] .sel-card--map .sel-card__preview {
+  flex: 0 0 auto;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+}
+.sel--modes .sel-card--mode {
+  justify-content: flex-start;
+  padding-bottom: 0;
+}
+.sel-card--map .sel-card__state {
+  display: none;
+}
+.sel__row--maps[data-count] .sel-card--map {
+  height: auto;
+}
+
+/* selected card: a lighter surface and a red base bar, no solid red slab */
+.sel--modes .sel-card--mode.is-selected,
+.sel-card--map.is-selected {
+  background: var(--c-surface-hi);
+  box-shadow: inset 0 -4px 0 var(--c-red-hot);
+}
+.sel--modes .sel-card--mode.is-selected .sel-card__state {
+  background: transparent;
+  color: var(--c-white);
+}
+.sel-card--map.is-selected .map-preview {
+  box-shadow: none;
+}
+
+/* level and challenge slots stay a numbered grid; they only scroll inside their own area */
+.sel__grid {
+  max-height: 100%;
+}
+
+/* confirmation view: only loading status and, after a failure, Try again */
+.sel--confirm .sel__main {
+  display: none;
+}
+.sel--confirm .sel__body {
+  justify-content: center;
+  align-items: center;
+}
+.sel--confirm .sel__info.ui-panel {
+  flex-direction: column;
+  gap: 12px;
+}
+.sel--confirm .sel__info > .sel__status {
+  display: block;
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+.sel--confirm .sel__go[aria-disabled='true'] {
+  display: none;
+}
+
+/* P1.8: these must beat the older Game Mode rules (3+2 wrap, 5-up at 1100px) */
+.sel--modes .sel__row--modes {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  align-content: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 4px 10px;
+  gap: 12px;
+  scroll-snap-type: x proximity;
+}
+.sel--modes .sel-card--mode,
+.sel--modes .sel__row--modes .sel-card--mode {
+  flex: 0 0 auto;
+  width: clamp(168px, 17.5vw, 240px);
+  height: auto;
+  padding: 0;
+  gap: 4px;
+}
+@media (min-width: 1100px) {
+  .sel--modes .sel-card--mode {
+    flex: 0 0 auto;
+    height: auto;
+  }
+}
+.sel--modes .sel-card--mode .sel-card__name {
+  padding: 6px 4px 2px;
+}
+.sel--modes .sel-card--mode .sel-card__state {
+  padding: 4px;
+  align-self: stretch;
+}
+.sel--modes .sel__info {
+  flex-basis: auto;
+}
+.sel-card--map.is-selected .sel-card__name,
+.sel--modes .sel-card--mode.is-selected .sel-card__name {
+  background: transparent;
+  color: var(--c-white);
+  box-shadow: none;
+}

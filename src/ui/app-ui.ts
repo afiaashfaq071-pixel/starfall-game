@@ -95,7 +95,6 @@ export class AppUI {
   private readonly wordmarks: HTMLElement[] = [];
   private progress!: ProgressBar;
   private statusText!: HTMLElement;
-  private percentText!: HTMLElement;
   private slowText!: HTMLElement;
   private errorText!: HTMLElement;
   private softTitle!: HTMLElement;
@@ -231,7 +230,6 @@ export class AppUI {
     const s = el('section', 'screen screen--opaque loading');
     s.setAttribute('aria-label', 'Loading');
     this.progress = progressBar();
-    this.percentText = el('div', 'loading__percent', '0%');
     this.statusText = el('span');
     const status = el('div', 'loading__status');
     status.setAttribute('role', 'status');
@@ -243,7 +241,7 @@ export class AppUI {
     this.enterBtn.textContent = 'ENTER THE GAME';
     this.enterBtn.hidden = true;
     this.enterBtn.addEventListener('click', () => this.activateEnter());
-    s.append(this.logo('loading__banner'), this.wordmark('loading__wordmark'), this.percentText, this.progress.root, status, this.slowText, this.enterBtn);
+    s.append(this.logo('loading__banner'), this.wordmark('loading__wordmark'), this.progress.root, status, this.slowText, this.enterBtn);
     this.screens.set('loading', s);
   }
 
@@ -671,7 +669,6 @@ export class AppUI {
     cancelAnimationFrame(this.meterRaf);
     let last = -1;
     const paint = (pct: number): void => {
-      this.percentText.textContent = `${pct}%`;
       this.progress.set(pct / 100);
     };
     return new Promise<void>((resolve) => {
@@ -752,7 +749,10 @@ export class AppUI {
       this.refreshControls();
     }
     if (to === 'pause') this.refreshPause();
-    if (to === 'modes') this.select.refreshModes();
+    if (to === 'modes') {
+      this.select.resetPicks();
+      this.select.refreshModes();
+    }
     if (to === 'maps') this.select.showMaps();
     if (to === 'confirm') this.select.showConfirm();
     if (to === 'garage') this.refreshGarage();
@@ -762,6 +762,11 @@ export class AppUI {
     if (to !== 'splash' && to !== 'banner' && to !== 'loading') this.focusFirst(next);
     if (to === 'loading') this.resetEnter();
     await this.wait(FADE_MS);
+  }
+
+  /** Begin loading the map chosen on the map screen (the loading view is already showing). */
+  launchSelectedMap(): Promise<void> {
+    return this.select.launch();
   }
 
   private focusFirst(screen: HTMLElement): void {

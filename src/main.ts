@@ -399,7 +399,7 @@ async function boot(root: HTMLElement): Promise<void> {
       const kind = getCategory(id)?.kind;
       void go(kind === 'levels' ? 'levels' : kind === 'challenges' ? 'challenges' : 'maps');
     },
-    onContinueMap: () => void go('confirm'),
+    onContinueMap: () => void go('confirm').then((ok) => (ok ? ui.launchSelectedMap() : undefined)),
     onStartMap: async (mapId) => {
       // Throws when loading fails, so the confirmation screen can offer a retry. go() refuses while another move runs.
       await go('game', null, () => {

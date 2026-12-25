@@ -64,8 +64,6 @@ export class SelectScreens {
   private pickedLevel = 0;
   private pickedChallenge = 0;
   private confirmTitle!: HTMLElement;
-  private confirmText!: HTMLElement;
-  private confirmFacts!: HTMLElement;
   private confirmPreview!: HTMLElement;
   private confirmStatus!: HTMLElement;
   private startBtn!: HTMLButtonElement;
@@ -153,7 +151,7 @@ export class SelectScreens {
     }
     s.main.append(row);
     const ib = this.infoBlock(s.info);
-    const go = this.action(s.info, 'Next', () => {
+    const go = this.action(s.info, 'Play', () => {
       if (this.sel.mode) this.h.onOpenMode(this.sel.mode);
     });
     this.modeInfo = { title: ib.title, text: ib.text, status: ib.extra, go };
@@ -173,10 +171,7 @@ export class SelectScreens {
     this.modeInfo.text.textContent = cur ? MODE_BLURB[cur.id] ?? cur.description : 'Select one of the five modes.';
     this.rows(this.modeInfo.status, cur ? modeFacts(cur.id) : []);
     SelectScreens.enable(this.modeInfo.go, !!cur);
-    const label = cur?.kind === 'maps' ? 'Choose map' : cur?.kind === 'levels' ? 'Choose level' : cur?.kind === 'challenges' ? 'Choose challenge' : 'Next';
-    const span = this.modeInfo.go.querySelector('span');
-    if (span) span.textContent = label;
-  }
+      }
 
   // ---------- maps ----------
 
@@ -187,7 +182,7 @@ export class SelectScreens {
     this.mapRow.setAttribute('role', 'group');
     s.main.append(this.mapRow);
     const ib = this.infoBlock(s.info);
-    const go = this.action(s.info, 'Continue', () => {
+    const go = this.action(s.info, 'Play', () => {
       if (this.sel.mapId) this.h.onContinueMap();
     });
     this.mapInfo = { title: ib.title, text: ib.text, facts: ib.extra, go };
@@ -281,7 +276,7 @@ export class SelectScreens {
     }
     s.main.append(grid);
     const ib = this.infoBlock(s.info);
-    const go = this.action(s.info, 'Start', () => this.h.onNotice('Time Trial is not playable yet. The 1 km route is not built.'));
+    const go = this.action(s.info, 'Play', () => this.h.onNotice('Time Trial is not playable yet. The 1 km route is not built.'));
     this.levelInfo = { title: ib.title, rows: ib.extra, go };
     s.info.insertBefore(el('p', 'menu__note', '100 levels planned. None are playable yet.'), ib.title);
     ib.text.textContent = 'A separate straight 1 km route. Level selection only for now.';
@@ -326,7 +321,7 @@ export class SelectScreens {
     }
     s.main.append(grid);
     const ib = this.infoBlock(s.info);
-    const go = this.action(s.info, 'Start', () => this.h.onNotice('Racing Challenges are not playable yet. No challenge is designed.'));
+    const go = this.action(s.info, 'Play', () => this.h.onNotice('Racing Challenges are not playable yet. No challenge is designed.'));
     this.challengeInfo = { title: ib.title, rows: ib.extra, go };
     s.info.insertBefore(el('p', 'menu__note', '50 to 100 planned. None are designed yet.'), ib.title);
     ib.text.textContent = 'Challenge cards only. Objectives, difficulty and rewards are not defined yet.';
@@ -351,29 +346,40 @@ export class SelectScreens {
     s.main.classList.add('sel__main--confirm');
     const ib = this.infoBlock(s.info);
     this.confirmTitle = ib.title;
-    this.confirmText = ib.text;
-    this.confirmFacts = ib.extra;
     this.confirmStatus = el('p', 'ui-text sel__status');
     this.confirmStatus.setAttribute('role', 'status');
     s.info.append(this.confirmStatus);
-    this.startBtn = this.action(s.info, 'Start driving', () => void this.start());
+    this.startBtn = this.action(s.info, 'Try again', () => {
+      if (this.startBtn.getAttribute('aria-disabled') !== 'true') void this.start();
+    });
     return s.root;
   }
 
+  /** The loading and retry view. Nothing about the map is shown here; main.ts calls launch() once the screen is up. */
   showConfirm(): void {
     const id = this.sel.mapId;
     const d = id ? maps(this.sel.mode, id) : undefined;
-    const c = this.sel.mode ? getCategory(this.sel.mode) : undefined;
-    if (!d || !c) return;
-    this.confirmPreview.replaceChildren(this.previewEl(d, 'confirm__art'));
+    if (!d) return;
     this.confirmTitle.textContent = d.name;
-    this.confirmText.textContent = `${c.title}. ${d.description}`;
-    this.rows(this.confirmFacts, mapFacts(d));
-    this.confirmStatus.textContent = 'Ready to start';
-    this.confirmStatus.dataset.state = 'ready';
-    this.setStartLabel('Start driving');
-    SelectScreens.enable(this.startBtn, true);
-    this.setBackDisabled(false);
+    this.confirmStatus.textContent = 'Loading map...';
+    this.confirmStatus.dataset.state = 'busy';
+    this.setStartLabel('Try again');
+    SelectScreens.enable(this.startBtn, false);
+    this.setBackDisabled(true);
+  }
+
+  /** Start loading the selected map (called after the loading view is visible). Failure leaves Try again and Back available. */
+  launch(): Promise<void> {
+    return this.start();
+  }
+
+  /** Back at the Game Mode screen: nothing stays selected from an earlier visit. */
+  resetPicks(): void {
+    this.sel.reset();
+    this.pickedLevel = 0;
+    this.pickedChallenge = 0;
+    this.refreshLevels();
+    this.refreshChallenges();
   }
 
   private setStartLabel(t: string): void {
@@ -390,7 +396,7 @@ export class SelectScreens {
   }
 
   private async start(): Promise<void> {
-    if (this.sel.busy || this.startBtn.getAttribute('aria-disabled') === 'true') return;
+    if (this.sel.busy) return;
     SelectScreens.enable(this.startBtn, false);
     this.setBackDisabled(true);
     this.confirmStatus.textContent = 'Loading map...';
@@ -400,7 +406,6 @@ export class SelectScreens {
     } catch (e) {
       this.confirmStatus.dataset.state = 'error';
       this.confirmStatus.textContent = `Could not load the map: ${e instanceof Error ? e.message : String(e)}`;
-      this.setStartLabel('Try again');
       SelectScreens.enable(this.startBtn, true);
     } finally {
       this.setBackDisabled(false); // success too: the Back buttons must work again when the player returns later

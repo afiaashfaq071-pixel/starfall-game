@@ -32,7 +32,7 @@ export function computeMenuLayout(w: number, h: number): MenuLayout {
   const pad = Math.round(clamp(height * 0.04, 10, 28));
   const gap = Math.round(clamp(height * 0.015, 6, 12));
   const buttonH = Math.round(clamp(height * 0.085, MIN_TARGET, 60));
-  const primaryH = Math.round(clamp(buttonH * 1.3, 56, 84));
+  const primaryH = Math.round(clamp(buttonH * 1.05, 46, 64));
   const font = Math.round(clamp(buttonH * 0.3, 13, 18));
   const column = Math.round(clamp(width * 0.34, 230, 360));
   const buttons = primaryH + 3 * buttonH + 3 * gap;
@@ -65,14 +65,14 @@ export function computeShowroomLayout(w: number, h: number): ShowroomLayout {
   const base = computeMenuLayout(w, h);
   const width = Math.max(1, w);
   const height = Math.max(1, h);
-  const bar = Math.round(clamp(height * 0.13, 44, 64));
+  const bar = Math.round(clamp(height * 0.105, 40, 52));
   const minTile = height < 360 ? 40 : MIN_TARGET;
   const tileGap = base.gap;
   const avail = height - bar - base.pad * 2 - (base.primaryH + base.pad);
-  const tile = Math.round(clamp((avail - 3 * tileGap) / 4, minTile, 84));
+  const tile = Math.round(clamp((avail - 3 * tileGap) / 4, minTile, 66));
   const rightColumnH = 4 * tile + 3 * tileGap;
-  const playW = Math.round(clamp(width * 0.2, 150, 240));
-  const garageW = Math.round(clamp(width * 0.14, 110, 170));
+  const playW = Math.round(clamp(width * 0.14, 120, 180));
+  const garageW = Math.round(clamp(width * 0.1, 92, 130));
   const garagePanelW = Math.round(clamp(width * 0.32, 220, 360));
   const garageShift = -Math.round((garagePanelW + base.pad) / 2);
   return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift };

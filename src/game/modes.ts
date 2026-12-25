@@ -107,6 +107,13 @@ export class Selection {
   mapId: string | null = null;
   private starting = false;
 
+  /** Forget the chosen mode and map (back at the Game Mode screen). Ignored while a map is loading. */
+  reset(): void {
+    if (this.starting) return;
+    this.mode = null;
+    this.mapId = null;
+  }
+
   pickMode(id: ModeId): void {
     if (this.starting) return;
     if (this.mode !== id) this.mapId = null;
