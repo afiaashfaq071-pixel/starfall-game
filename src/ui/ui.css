@@ -1902,12 +1902,6 @@ body:not([data-screen='game']) #pause-btn {
   position: relative;
   min-height: 0;
 }
-.sel--modes .sel-card--mode .mode-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
 .sel--modes .sel-card--mode {
   padding: 0 0 10px;
 }
@@ -2104,12 +2098,6 @@ body:not([data-screen='game']) #pause-btn {
 .sel--modes .sel-card--mode.is-available {
   padding-bottom: 0;
 }
-.sel--modes .sel-card--mode.is-available .mode-art > rect:first-child {
-  fill: var(--c-red-deep);
-}
-.sel--modes .sel-card--mode.is-available .mode-art > rect:nth-child(2) {
-  fill: var(--c-red);
-}
 
 /* chosen option in Settings and the pause menu: green fill */
 .settings .ui-btn.is-selected,
@@ -2118,4 +2106,185 @@ body:not([data-screen='game']) #pause-btn {
   background: var(--c-green);
   color: var(--c-ink);
   box-shadow: none;
+}
+
+
+/* =====================================================================
+   P1.7: continuous dark headers, photographic mode cards, startup motion
+   ===================================================================== */
+
+/* mode card artwork: the supplied image, cropped to the card, never stretched */
+.sel--modes .sel-card--mode .sel-card__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+  display: block;
+}
+.sel--modes .sel-card--mode .sel-card__art,
+.sel--modes .sel-card--mode.is-available:not(.is-selected) .sel-card__art,
+.sel--modes .sel-card--mode.is-selected .sel-card__art {
+  background: var(--c-well);
+}
+.sel--modes .sel-card--mode.is-planned .sel-card__img {
+  filter: saturate(0.55) brightness(0.8);
+}
+
+/* header: no silver band. The screen background shows through; only the red rule remains */
+.settings::before,
+.sel::before,
+.soon::before,
+.garage::before {
+  background: transparent !important;
+  border-bottom: 3px solid var(--c-red) !important;
+  height: calc(var(--edge) + 44px + 6px + env(safe-area-inset-top, 0px)) !important;
+}
+.settings .screen-head__title,
+.sel .screen-head__title,
+.soon .screen-head__title,
+.garage .screen-head__title,
+.pause__title {
+  color: var(--c-white);
+}
+.settings .screen-head .ui-btn,
+.sel .screen-head .ui-btn,
+.soon .screen-head .ui-btn,
+.garage .screen-head .ui-btn,
+.sel .sel__back,
+.sel__head .ui-btn {
+  background: var(--c-surface);
+  color: var(--c-white);
+  border-color: transparent;
+}
+.settings .screen-head .ui-btn:hover,
+.sel .screen-head .ui-btn:hover,
+.soon .screen-head .ui-btn:hover,
+.garage .screen-head .ui-btn:hover {
+  background: var(--c-surface-hi);
+}
+.settings .screen-head .ui-btn .ui-icon,
+.sel .screen-head .ui-btn .ui-icon,
+.soon .screen-head .ui-btn .ui-icon,
+.garage .screen-head .ui-btn .ui-icon {
+  color: var(--c-white);
+}
+.sel__info .ui-title,
+.pause__title {
+  background: transparent;
+  color: var(--c-white);
+  padding: 0;
+}
+.sel__info .ui-title {
+  border-top: none;
+}
+.pause__title {
+  padding: 8px 12px 4px;
+}
+.pause__panel {
+  border-top: 3px solid var(--c-red);
+}
+
+/* ---------- startup motion (opacity and transform only) ---------- */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.loading.is-active .loading__banner,
+.loading.is-active .loading__wordmark {
+  animation: rise-in 420ms var(--ease) both;
+}
+.loading.is-active .loading__percent,
+.loading.is-active .progress {
+  animation: rise-in 420ms var(--ease) 90ms both;
+}
+.progress {
+  position: relative;
+  border: none;
+  height: 5px;
+  background: var(--c-surface);
+}
+.progress__bar {
+  transition: width 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* a short light streak travels along the filled part while loading; it stops when loading is done */
+.progress__bar {
+  position: relative;
+  overflow: hidden;
+}
+.progress__bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(-100%);
+  animation: streak 1.1s linear infinite;
+}
+@keyframes streak {
+  to {
+    transform: translateX(300%);
+  }
+}
+.loading[data-ready] .progress__bar {
+  background: var(--c-green);
+}
+.loading[data-ready] .progress__bar::after {
+  animation: none;
+  display: none;
+}
+.loading__tick {
+  display: none;
+}
+
+/* ENTER THE GAME: slow, restrained fade in and out; stops on activation */
+@keyframes enter-fade {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.enter-btn:not([hidden]) {
+  animation: rise-in 360ms var(--ease) both, enter-fade 2.2s ease-in-out 360ms infinite;
+}
+.enter-btn:disabled {
+  animation: none;
+  opacity: 1;
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading.is-active .loading__banner,
+  .loading.is-active .loading__wordmark,
+  .loading.is-active .loading__percent,
+  .loading.is-active .progress,
+  .enter-btn:not([hidden]),
+  .progress__bar::after {
+    animation: none;
+  }
+}
+.sel:not(.sel--modes) .sel__info.ui-panel,
+.sel:not(.sel--modes) .ui-panel {
+  border-top: none;
+}
+/* identical art proportions on all five cards */
+.sel--modes .sel-card--mode .sel-card__art {
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 2.4 / 1;
+  min-height: 0;
+}
+.sel--modes .sel-card--mode {
+  justify-content: space-between;
 }

@@ -4,7 +4,6 @@
  */
 import { button, el, setSelected } from './components';
 import { ICONS } from './icons';
-import { modeArt } from './mode-art';
 import {
   MODE_CATEGORIES, challengeSlots, getCategory, mapFacts, mapsForCategory, previewFor, timeTrialLevels, Selection,
   type ModeCategory, type ModeId,
@@ -19,6 +18,29 @@ export interface SelectHandlers {
   /** Load the map and enter it. Rejects when loading fails. */
   onStartMap(mapId: string): Promise<void>;
   onNotice(text: string): void;
+}
+
+/** One short description per mode, written to differ from each other and to claim only what exists. */
+const MODE_BLURB: Record<string, string> = {
+  driving: 'Free driving through open city and highway locations.',
+  drifting: 'Drift through urban stunt maps built around ramps, obstacles and drift areas.',
+  explore: 'Explore four varied regions at your own pace. Driving and drifting are both allowed.',
+  'time-trial': 'Beat the clock on a straight 1 km route.',
+  challenges: 'Race objectives with rising difficulty.',
+};
+
+/** Mode-specific facts: counts and map names come from the real map list; planned modes say so plainly. */
+function modeFacts(id: string): Array<[string, string]> {
+  const names = mapsForCategory(id as ModeId).map((m) => m.name).join(', ');
+  const n = String(mapsForCategory(id as ModeId).length);
+  switch (id) {
+    case 'driving': return [['Maps', n], ['Locations', names]];
+    case 'drifting': return [['Maps', n], ['Locations', names]];
+    case 'explore': return [['Regions', n], ['Locations', names], ['Allowed', 'Driving and drifting']];
+    case 'time-trial': return [['Levels', 'About 100 planned'], ['Status', 'Not built yet. Not playable.']];
+    case 'challenges': return [['Challenges', '50 to 100 planned'], ['Status', 'Not built yet. Not playable.']];
+    default: return [];
+  }
 }
 
 export class SelectScreens {
@@ -116,7 +138,14 @@ export class SelectScreens {
       b.type = 'button';
       b.dataset.mode = c.id;
       const art = el('span', 'sel-card__art');
-      art.insertAdjacentHTML('beforeend', modeArt(c.id));
+      const img = document.createElement('img');
+      img.className = 'sel-card__img';
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.src = `/assets/modes/${c.id}.jpg`;
+      img.addEventListener('error', () => img.remove());
+      art.append(img);
       b.append(art, el('span', 'sel-card__name', c.title), el('span', `sel-card__state sel-card__state--${c.kind === 'maps' ? 'ready' : 'planned'}`, c.status));
       b.addEventListener('click', () => this.pickMode(c));
       this.modeCards.set(c.id, b);
@@ -141,8 +170,8 @@ export class SelectScreens {
     const cur = this.sel.mode ? getCategory(this.sel.mode) : undefined;
     setSelected(this.modeCards.values(), cur ? (this.modeCards.get(cur.id) ?? null) : null);
     this.modeInfo.title.textContent = cur ? cur.title : 'Choose a game mode';
-    this.modeInfo.text.textContent = cur ? cur.description : 'Select one of the five modes.';
-    this.rows(this.modeInfo.status, cur ? [['Status', cur.kind === 'maps' ? cur.status : 'Selection screen only. Not playable yet.']] : []);
+    this.modeInfo.text.textContent = cur ? MODE_BLURB[cur.id] ?? cur.description : 'Select one of the five modes.';
+    this.rows(this.modeInfo.status, cur ? modeFacts(cur.id) : []);
     SelectScreens.enable(this.modeInfo.go, !!cur);
     const label = cur?.kind === 'maps' ? 'Choose map' : cur?.kind === 'levels' ? 'Choose level' : cur?.kind === 'challenges' ? 'Choose challenge' : 'Next';
     const span = this.modeInfo.go.querySelector('span');
