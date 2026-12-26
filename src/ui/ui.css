@@ -2867,3 +2867,277 @@ body:not([data-screen='game']) #pause-btn {
 .sel__row--maps[data-count] .sel-card--map .sel-card__preview {
   aspect-ratio: 1.45 / 1;
 }
+
+/* =====================================================================
+   P1.10: premium main menu. One clean block; it overrides the older showroom rules above with higher specificity.
+   Banner top-left, wallet / settings / fullscreen top-right, one featured panel, bottom navigation, large PLAY.
+   Flat surfaces, no borders, no shadows except the PLAY edge highlight.
+   ===================================================================== */
+.screen.menu {
+  --m-top: calc(var(--edge) + env(safe-area-inset-top, 0px));
+  --m-right: calc(var(--edge) + env(safe-area-inset-right, 0px));
+  --m-bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+  --m-left: calc(var(--edge) + env(safe-area-inset-left, 0px));
+  --m-bar: max(var(--bar-h), 44px);
+  /* readable edges over the 3D scene: soft top and bottom scrims plus a light vignette (plain CSS, no extra render cost) */
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 24%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 30%),
+    radial-gradient(ellipse at 46% 58%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.5) 100%);
+}
+.screen.menu .menu__brand {
+  top: var(--m-top);
+  left: var(--m-left);
+  height: var(--m-bar);
+  display: flex;
+  align-items: center;
+}
+.screen.menu .menu__banner {
+  display: block;
+  height: var(--banner-h);
+  width: auto;
+  aspect-ratio: 1672 / 940;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+.screen.menu .menu__wordmark {
+  margin: 0;
+  font: 800 16px/1 var(--font-ui);
+  letter-spacing: 0.2em;
+  color: var(--c-white);
+}
+.screen.menu .menu__top {
+  top: var(--m-top);
+  right: var(--m-right);
+  height: var(--m-bar);
+  gap: 8px;
+}
+.screen.menu .menu__top .ui-chip,
+.screen.menu .menu__top .ui-btn--icon {
+  min-height: 44px;
+  background: rgba(24, 26, 30, 0.82);
+}
+.screen.menu .menu__top .ui-btn--icon {
+  min-width: 44px;
+}
+
+/* featured panel */
+.screen.menu .menu__feature {
+  top: calc(var(--m-top) + var(--m-bar) + 10px);
+  right: var(--m-right);
+  width: var(--feat-w);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: rgba(22, 24, 28, 0.86);
+  color: var(--c-silver);
+  font-family: var(--font-ui);
+  text-align: left;
+  overflow: hidden;
+  transition: background 120ms var(--ease), transform 90ms var(--ease);
+}
+.screen.menu .menu__feature:hover {
+  background: rgba(40, 43, 49, 0.92);
+}
+.screen.menu .menu__feature:active {
+  transform: scale(0.985);
+}
+.screen.menu .menu__feature:focus-visible,
+.screen.menu .menu__nav-btn:focus-visible,
+.screen.menu .menu__play:focus-visible {
+  outline: 2px solid var(--c-white);
+  outline-offset: 2px;
+}
+.screen.menu .menu__feature-img {
+  display: block;
+  width: 100%;
+  height: auto; /* the height attribute must not override the 16:9 box */
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--c-ink);
+  pointer-events: none;
+}
+.screen.menu .menu__feature-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+  border-top: 3px solid var(--c-red);
+}
+.screen.menu .menu__feature-kicker {
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--c-red-hot);
+  font-weight: 700;
+}
+.screen.menu .menu__feature-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-white);
+  line-height: 1.15;
+}
+.screen.menu .menu__feature-places {
+  font-size: 12px;
+  color: var(--c-silver);
+  line-height: 1.3;
+}
+.screen.menu .menu__feature-text,
+.screen.menu .menu__feature-gl,
+.screen.menu .menu__feature-gn {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--c-silver-dim);
+}
+.screen.menu .menu__feature-garage {
+  display: block;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.screen.menu .menu__feature-gl {
+  color: var(--c-silver);
+}
+
+/* bottom navigation */
+.screen.menu .menu__nav {
+  left: var(--m-left);
+  bottom: var(--m-bottom);
+  display: flex;
+  gap: 2px;
+  height: var(--nav-h);
+}
+.screen.menu .menu__nav-btn {
+  min-width: 92px;
+  min-height: 44px;
+  height: 100%;
+  padding: 0 clamp(10px, 1.6vw, 22px);
+  border: 0;
+  border-radius: 0;
+  background: rgba(24, 26, 30, 0.82);
+  color: var(--c-silver);
+  font: 700 13px/1 var(--font-ui);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms var(--ease), color 120ms var(--ease), transform 90ms var(--ease);
+}
+.screen.menu .menu__nav-btn:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.screen.menu .menu__nav-btn:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.screen.menu .menu__nav-btn:hover {
+  background: rgba(52, 56, 64, 0.95);
+  color: var(--c-white);
+}
+.screen.menu .menu__nav-btn:active {
+  background: var(--c-red-deep);
+  color: var(--c-white);
+  transform: translateY(1px);
+}
+
+/* PLAY: the dominant action */
+.screen.menu .menu__play {
+  right: var(--m-right);
+  bottom: var(--m-bottom);
+  width: var(--play-w);
+  height: var(--play-h);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--c-red);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 var(--c-red-deep);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 120ms var(--ease), transform 90ms var(--ease), box-shadow 90ms var(--ease);
+}
+.screen.menu .menu__play-label {
+  font: italic 900 calc(var(--play-h) * 0.42) / 1 var(--font-ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding-left: 0.16em;
+  color: #e6e9ed;
+  background: linear-gradient(180deg, #ffffff 0%, #d4d8dd 48%, #8f959d 100%); /* metallic silver lettering */
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.screen.menu .menu__play:hover {
+  background: var(--c-red-hot);
+}
+.screen.menu .menu__play:active {
+  transform: translateY(2px) scale(0.975);
+  background: var(--c-red-deep);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* note and development control, above the navigation */
+.screen.menu .menu__mid {
+  left: var(--m-left);
+  bottom: calc(var(--m-bottom) + var(--nav-h) + 8px);
+  transform: none;
+  align-items: flex-start;
+  text-align: left;
+}
+[data-wide='0'] .screen.menu .menu__note {
+  display: none; /* narrow phones: the placeholder note is shown in Settings-free space only when there is room */
+}
+.screen.menu .menu__toast {
+  left: var(--m-left);
+  bottom: calc(var(--m-bottom) + var(--nav-h) + 40px);
+  transform: none;
+}
+
+/* compact phones (short landscape): the featured panel shrinks to a small strip */
+[data-compact='1'] .screen.menu .menu__feature {
+  flex-direction: row;
+  align-items: stretch;
+}
+[data-compact='1'] .screen.menu .menu__feature-img {
+  width: 78px;
+  aspect-ratio: auto;
+  height: auto;
+  flex: none;
+}
+[data-compact='1'] .screen.menu .menu__feature-info {
+  padding: 6px 8px;
+  gap: 2px;
+  border-top: 0;
+  border-left: 3px solid var(--c-red);
+  justify-content: center;
+  min-width: 0;
+}
+[data-compact='1'] .screen.menu .menu__feature-title {
+  font-size: 13px;
+}
+[data-compact='1'] .screen.menu .menu__feature-text,
+[data-compact='1'] .screen.menu .menu__feature-garage {
+  display: none;
+}
+[data-compact='1'] .screen.menu .menu__feature-places {
+  font-size: 11px;
+}
+@media (max-height: 499px) {
+  .screen.menu .menu__feature-text,
+  .screen.menu .menu__feature-gn {
+    display: none;
+  }
+}
+@media (max-height: 499px) and (min-height: 400px) {
+  .screen.menu .menu__feature-info {
+    padding: 8px 10px 10px;
+  }
+}

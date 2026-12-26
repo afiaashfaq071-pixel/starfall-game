@@ -367,7 +367,7 @@ const SPLASH_MS = 2000; // brand display time. The player can skip after SKIP_AF
 const SPLASH_SKIP_AFTER_MS = 600;
 const BANNER_MS = 2000; // the GRIPLINE banner stage after the splash, skippable like the splash
 const LOADING_MIN_MS = 2500; // the loading screen stays at least this long; the percentage is paced by it but never exceeds the real progress
-const MENU_FOV = 30.5; // was 34: about 11% larger car
+const MENU_FOV = 25; // premium menu: the car is about 1.2 times larger than before (fov 30.5)
 const MENU_LOOK_Y = 0.55;
 const GARAGE_FOV = 27;
 const GARAGE_LOOK_Y = 0.2;
@@ -390,7 +390,9 @@ async function boot(root: HTMLElement): Promise<void> {
   let failNextLoad = false; // test hook: makes the next map load fail once, to exercise recovery
   const savedTier = (): TierName => resolveTier(window.location.search, loadQuality(browserStorage())).name;
   /** Sideways shift of the 3D view: the garage moves the car left to make room for its panel. */
-  const shiftFor = (screen: ScreenId): number | null => (screen === 'garage' ? (lay?.garageShift ?? 0) : screen === 'coming-soon' ? null : 0);
+  const shiftFor = (screen: ScreenId): number | null => (screen === 'garage' ? (lay?.garageShift ?? 0) : screen === 'menu' ? (lay?.menuShift ?? 0) : screen === 'coming-soon' ? null : 0);
+  /** Screens through which the 3D showroom is visible. Every other screen covers it, so it is not drawn (about 450 wasted draw calls a second before). */
+  const showroomShows = (screen: ScreenId): boolean => screen === 'menu' || screen === 'garage';
   const applyShift = (screen: ScreenId): void => {
     const v = shiftFor(screen);
     if (v !== null) app?.view.setMenuShift(v);
@@ -463,7 +465,9 @@ async function boot(root: HTMLElement): Promise<void> {
     try {
       await before?.();
       applyShift(to);
+      if (showroomShows(to)) app?.view.setMenuVisible(true); // draws one frame at once, with the new view
       await ui.show(to, feature);
+      if (!showroomShows(to)) app?.view.setMenuVisible(false); // fully covered now: stop drawing it
     } catch (e) {
       flow.cancel(t);
       throw e;

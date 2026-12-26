@@ -1,14 +1,13 @@
 import { button, chip, el, progressBar, setSelected, type ProgressBar } from './components';
-import { ICONS, type IconName } from './icons';
 import type { FeatureId, ScreenId } from './flow';
 import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from './menu-layout';
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
-import { GARAGE_OPTIONS, MAX_LEVEL, PAINTS, UPGRADE_LABEL, findPaint, isUpgrade, type Garage, type GarageOption } from '../game/garage';
+import { GARAGE_OPTIONS, MAX_LEVEL, UPGRADE_IDS, PAINTS, UPGRADE_LABEL, findPaint, isUpgrade, type Garage, type GarageOption } from '../game/garage';
 import type { ControlLayout, FpsOption } from '../save/settings';
 import { FPS_OPTIONS } from '../save/settings';
 import { SelectScreens } from './select-screens';
-import type { ModeId } from '../game/modes';
+import { mapsForCategory, type ModeId } from '../game/modes';
 import { TIERS, TIER_NAMES, type TierName } from '../quality';
 
 export const FADE_MS = 260;
@@ -107,7 +106,7 @@ export class AppUI {
   private softText!: HTMLElement;
   private toast!: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private qualityChip!: HTMLElement;
+  private featGarage!: HTMLElement;
   private qualityButtons = new Map<TierName, HTMLButtonElement>();
   private qualityNote!: HTMLElement;
   private readonly garageOpts = new Map<GarageOption, HTMLButtonElement>();
@@ -215,16 +214,6 @@ export class AppUI {
     w.hidden = true;
     this.wordmarks.push(w);
     return w;
-  }
-
-  private tile(icon: IconName, label: string, onClick: () => void, extra = ''): HTMLButtonElement {
-    const b = el('button', `ui-tile ${extra}`.trim());
-    b.type = 'button';
-    b.insertAdjacentHTML('beforeend', ICONS[icon]);
-    b.append(el('span', 'ui-tile__label', label));
-    b.setAttribute('aria-label', label);
-    b.addEventListener('click', onClick);
-    return b;
   }
 
   private header(title: string, onBack: () => void): HTMLElement {
@@ -421,54 +410,86 @@ export class AppUI {
     const s = el('section', 'screen menu');
     s.setAttribute('aria-label', 'Main showroom');
 
-    // Top left: profile block. Structure only; no account exists.
-    const profile = el('div', 'profile');
-    const avatar = el('div', 'profile__avatar');
-    avatar.insertAdjacentHTML('beforeend', ICONS.user);
-    const who = el('div', 'profile__who');
-    who.append(el('span', 'profile__name', 'Guest driver'), el('span', 'profile__sub', 'Profile coming soon'));
-    profile.append(avatar, who);
-
-    // Top right: currency, quality status, fullscreen.
+    // Top left: the GRIPLINE banner (never the round emblem). Top right: wallet, settings, fullscreen.
+    const brand = el('div', 'menu__brand');
+    brand.append(this.logo('menu__banner'), this.wordmark('menu__wordmark'));
     const top = el('div', 'menu__top');
     const coins = chip('coin', String(this.h.garage.coins));
     this.menuCoins = coins.value;
     coins.root.title = 'Your coins. Earning coins is not built yet.';
     coins.root.dataset.coins = '';
-    this.qualityChip = el('div', 'ui-chip ui-chip--text');
-    this.qualityChip.title = 'Graphics quality (change in Settings)';
+    const gear = button({ label: 'Settings', kind: 'secondary', iconOnly: true, icon: 'gear', onClick: () => this.h.onNavigate('settings') });
+    gear.classList.add('menu__gear');
     const full = button({ label: 'Fullscreen', kind: 'secondary', iconOnly: true, icon: 'fullscreen', onClick: () => this.h.onFullscreen() });
-    top.append(coins.root, this.qualityChip, full);
+    top.append(coins.root, gear, full);
 
-    // Right column: organised sections. All are "coming soon" for now.
-    const right = el('div', 'menu__right');
-    right.append(
-      this.tile('store', 'Store', () => this.h.onFeature('store'), 'ui-tile--soon'),
-      this.tile('flag', 'Challenges', () => this.h.onFeature('challenges'), 'ui-tile--soon'),
-      this.tile('chart', 'Progress', () => this.h.onFeature('progress')),
-      this.tile('diamond', 'Premium', () => this.h.onFeature('premium'), 'ui-tile--accent ui-tile--soon'),
+    // Featured panel: the one real, available game mode. Opens the Game Mode screen; it never loads a map by itself.
+    const feat = el('button', 'menu__feature');
+    feat.type = 'button';
+    feat.dataset.menu = 'featured';
+    feat.setAttribute('aria-label', 'Featured: Open World Driving. Open game modes');
+    const thumb = el('img', 'menu__feature-img');
+    thumb.src = '/assets/modes/driving.jpg';
+    thumb.alt = '';
+    thumb.decoding = 'async';
+    thumb.draggable = false;
+    thumb.width = 640;
+    thumb.height = 360;
+    const info = el('span', 'menu__feature-info');
+    this.featGarage = el('span', 'menu__feature-garage');
+    info.append(
+      el('span', 'menu__feature-kicker', 'Featured'),
+      el('span', 'menu__feature-title', 'Open World Driving'),
+      el('span', 'menu__feature-places', mapsForCategory('driving').map((m) => m.name).join(' · ')),
+      el('span', 'menu__feature-text', 'Free driving on open city maps. Pick a location on the next screen.'),
+      this.featGarage,
+    );
+    feat.append(thumb, info);
+    feat.addEventListener('click', () => this.h.onPlay());
+
+    // Bottom navigation: real destinations only.
+    const nav = el('nav', 'menu__nav');
+    nav.setAttribute('aria-label', 'Main menu');
+    const navBtn = (label: string, key: string, go: () => void): HTMLButtonElement => {
+      const b = el('button', 'menu__nav-btn', label);
+      b.type = 'button';
+      b.dataset.nav = key;
+      b.addEventListener('click', go);
+      return b;
+    };
+    nav.append(
+      navBtn('Garage', 'garage', () => this.h.onNavigate('garage')),
+      navBtn('Game modes', 'modes', () => this.h.onPlay()),
+      navBtn('Settings', 'settings', () => this.h.onNavigate('settings')),
     );
 
-    // Bottom left: settings (real) and rewards (coming soon).
-    const left = el('div', 'menu__left');
-    left.append(this.tile('gear', 'Settings', () => this.h.onNavigate('settings'), 'ui-tile--ready'), this.tile('gift', 'Rewards', () => this.h.onFeature('rewards'), 'ui-tile--soon'));
-
-    // Bottom centre: placeholder note and development button.
+    // Honest placeholder note, and the development-only test drive (not built into production).
     const mid = el('div', 'menu__mid');
-    mid.append(el('span', 'menu__note', 'Car model: temporary placeholder'), button({ label: 'Test drive (dev)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
+    mid.append(el('span', 'menu__note', 'Car model: temporary placeholder'));
+    if (import.meta.env.DEV) mid.append(button({ label: 'Test drive (dev)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
 
-    // Bottom right: garage and the main action.
-    const act = el('div', 'menu__actions');
-    act.append(
-      button({ label: 'Garage', kind: 'secondary', onClick: () => this.h.onNavigate('garage') }),
-      button({ label: 'Play', kind: 'primary', onClick: () => this.h.onPlay() }),
-    );
+    const play = el('button', 'menu__play');
+    play.type = 'button';
+    play.append(el('span', 'menu__play-label', 'Play'));
+    play.addEventListener('click', () => this.h.onPlay());
 
     this.toast = el('div', 'menu__toast');
     this.toast.setAttribute('role', 'status');
-    s.append(profile, top, right, left, mid, act, this.toast);
+    s.append(brand, top, feat, mid, nav, play, this.toast);
     this.attachMenuDrag(s);
     this.screens.set('menu', s);
+    this.refreshFeatured();
+  }
+
+  /** Real saved garage details for the featured panel. */
+  private refreshFeatured(): void {
+    const g = this.h.garage;
+    const paint = findPaint(g.paint)?.name ?? 'Standard';
+    const ups = UPGRADE_IDS.filter((id) => g.level(id) > 0).map((id) => `${UPGRADE_LABEL[id]} ${g.level(id)}`);
+    this.featGarage.replaceChildren(
+      el('span', 'menu__feature-gl', `Your car: ${paint} paint${ups.length ? ` · ${ups.join(', ')}` : ' · no upgrades yet'}`),
+      el('span', 'menu__feature-gn', 'Saved, but not yet connected to driving physics.'),
+    );
   }
 
   /** Drag on empty space turns the showroom car. Presses that start on a button, tile or chip are left alone. */
@@ -478,7 +499,7 @@ export class AppUI {
     let ly = 0;
     s.addEventListener('pointerdown', (e) => {
       if (id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      if ((e.target as HTMLElement).closest('button, a, .ui-tile, .ui-chip, .profile')) return;
+      if ((e.target as HTMLElement).closest('button, a, .ui-chip')) return;
       id = e.pointerId;
       lx = e.clientX;
       ly = e.clientY;
@@ -773,7 +794,6 @@ export class AppUI {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     this.qualityNote.textContent = `${TIER_LABEL[cur]}: ${describeTier(cur)}`;
-    this.qualityChip.replaceChildren(el('span', 'chip__label', 'Graphics: '), document.createTextNode(TIER_LABEL[cur]));
   }
 
   private buildSoon(): void {
@@ -943,7 +963,10 @@ export class AppUI {
     if (!next) return;
     next.inert = false;
     if (to === 'menu' || to === 'garage') this.applyLayout();
-    if (to === 'menu') this.refreshCoins();
+    if (to === 'menu') {
+      this.refreshCoins();
+      this.refreshFeatured();
+    }
     if (to === 'settings') {
       this.refreshQuality();
       this.refreshControls();
@@ -1017,9 +1040,15 @@ export class AppUI {
     st.setProperty('--bar-h', `${r.bar}px`);
     st.setProperty('--tile', `${r.tile}px`);
     st.setProperty('--play-w', `${r.playW}px`);
+    st.setProperty('--play-h', `${r.playH}px`);
+    st.setProperty('--nav-h', `${r.navH}px`);
+    st.setProperty('--banner-h', `${r.bannerH}px`);
+    st.setProperty('--feat-w', `${r.featW}px`);
+    this.root.dataset.compact = r.featCompact ? '1' : '0';
+    this.root.dataset.wide = w >= 900 ? '1' : '0';
     st.setProperty('--garage-w', `${r.garageW}px`);
     st.setProperty('--garage-panel', `${r.garagePanelW}px`);
-    const changed = !this.layout || this.layout.garageShift !== r.garageShift;
+    const changed = !this.layout || this.layout.garageShift !== r.garageShift || this.layout.menuShift !== r.menuShift;
     this.layout = r;
     if (changed) this.h.onLayout(r);
   }

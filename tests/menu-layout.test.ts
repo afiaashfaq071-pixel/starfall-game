@@ -61,13 +61,30 @@ test('showroom: right tiles never run into the bottom row, and tiles are touch s
   }
 });
 
-test('showroom: bottom row and side groups fit across the width', () => {
+test('premium menu: bottom navigation and PLAY fit side by side, PLAY keeps its design size', () => {
   for (const [w, h] of SIZES) {
     const l = computeShowroomLayout(w, h);
     const base = computeMenuLayout(w, h);
-    const used = 2 * base.pad + 2 * l.tile + base.gap + l.garageW + l.playW + base.gap + 150; /* 150: centre dev button */
-    ok(used <= w, `${w}x${h}: bottom row needs ${used}`);
+    const nav = 3 * 92 + 4; /* three buttons, minimum width each */
+    ok(2 * base.pad + nav + l.playW + base.gap <= w, `${w}x${h}: nav ${nav} + play ${l.playW} do not fit`);
+    ok(l.playH >= 56 && l.playH <= 68 && l.playW >= 176 && l.playW <= 240, `${w}x${h}: play ${l.playW}x${l.playH}`);
+    ok(l.navH >= MIN_TARGET, `${w}x${h}: nav height ${l.navH}`);
   }
+  const a = computeShowroomLayout(1280, 720);
+  ok(a.playW === 240 && a.playH === 68, `1280x720 play ${a.playW}x${a.playH}`);
+  const c = computeShowroomLayout(640, 360);
+  ok(c.playW === 176 && c.playH === 56, `640x360 play ${c.playW}x${c.playH}`);
+  const b = computeShowroomLayout(915, 412);
+  ok(Math.abs(b.playW - 200) <= 6 && Math.abs(b.playH - 58) <= 1, `915x412 play ${b.playW}x${b.playH}`);
+});
+
+test('premium menu: featured panel leaves the car room and the car shifts left of centre', () => {
+  for (const [w, h] of SIZES) {
+    const l = computeShowroomLayout(w, h);
+    ok(l.featW <= w * 0.36 && l.menuShift < 0, `${w}x${h}: panel ${l.featW}, shift ${l.menuShift}`);
+    ok(l.bannerH >= 24 && l.bannerH <= 32, `${w}x${h}: banner ${l.bannerH}`);
+  }
+  ok(computeShowroomLayout(640, 360).featCompact && !computeShowroomLayout(1280, 720).featCompact, 'compact only on short screens');
 });
 
 test('showroom: garage panel leaves room for the car and shifts it left', () => {

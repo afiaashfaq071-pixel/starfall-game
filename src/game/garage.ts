@@ -50,6 +50,9 @@ const zeroLevels = (): Levels => ({ speed: 0, acceleration: 0, handling: 0, brak
 
 export const COINS_KEY = 'gripline.coins';
 export const GARAGE_KEY = 'gripline.garage';
+/** One-time welcome balance for a brand-new player, and the marker that records it was given. */
+export const STARTING_COINS = 10000;
+export const WELCOME_KEY = 'gripline.welcome';
 
 interface Saved {
   levels: Levels;
@@ -75,6 +78,42 @@ function loadSaved(storage: StorageLike | null): Saved {
   return out;
 }
 
+/**
+ * Wallet start-up with a one-time welcome balance.
+ * - A saved wallet (any value, including 0 or a damaged one) means an existing player: it is kept, never topped up.
+ * - Only a player with NO saved wallet and NO welcome marker is new: they get STARTING_COINS once.
+ * - The wallet is written before the marker, so a failure in between can never lead to a second award.
+ * - Without usable storage the balance exists for this session only (nothing can be saved or repeated).
+ */
+export function initWallet(storage: StorageLike | null): number {
+  if (!storage) return STARTING_COINS;
+  let raw: string | null;
+  let marked: boolean;
+  try {
+    raw = storage.getItem(COINS_KEY);
+    marked = storage.getItem(WELCOME_KEY) !== null;
+  } catch {
+    return STARTING_COINS; // storage unreadable: session-only balance, nothing is persisted
+  }
+  if (raw !== null || marked) {
+    const n = raw === null ? 0 : readInt(Number(raw));
+    try {
+      if (raw === null || String(n) !== raw) storage.setItem(COINS_KEY, String(n)); // repair a damaged or missing value without awarding anything
+      if (!marked) storage.setItem(WELCOME_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    return n;
+  }
+  try {
+    storage.setItem(COINS_KEY, String(STARTING_COINS));
+    storage.setItem(WELCOME_KEY, '1');
+  } catch {
+    /* the balance still works for this session */
+  }
+  return STARTING_COINS;
+}
+
 export type DoneResult = { ok: true; spent: number } | { ok: false; reason: 'nothing' | 'coins' | 'save'; need?: number };
 
 export class Garage {
@@ -84,11 +123,7 @@ export class Garage {
   private pPaint: string;
 
   constructor(private readonly storage: StorageLike | null) {
-    try {
-      this.coinsV = readInt(Number(storage?.getItem(COINS_KEY) ?? 0));
-    } catch {
-      this.coinsV = 0;
-    }
+    this.coinsV = initWallet(storage);
     this.saved = loadSaved(storage);
     this.pLevels = { ...this.saved.levels };
     this.pPaint = this.saved.paint;
@@ -98,10 +133,15 @@ export class Garage {
     return this.coinsV;
   }
 
-  /** Testing/development only: set the wallet (used by the ?coins=N link). Saved like any other change. */
+  /** Testing/development only: set the wallet (used by the ?coins=N link in development builds). Saved like any other change. */
   grantCoins(n: number): void {
     this.coinsV = readInt(n);
     this.writeCoins();
+    try {
+      this.storage?.setItem(WELCOME_KEY, '1'); // a wallet that was set by hand never receives the welcome balance later
+    } catch {
+      /* ignore */
+    }
   }
 
   level(id: UpgradeId): number {

@@ -50,6 +50,9 @@ export class RenderView {
   private sizeKey = '';
   // Main-menu showroom. Non-null only while the menu is shown.
   private menu: MenuStage | null = null;
+  /** False while the showroom is completely covered by other screens: nothing is drawn, so the GPU is idle. */
+  private menuVisible = true;
+  private menuDraws = 0;
   private orbit = new MenuOrbit();
   private menuFov: number = MENU_CAMERA.fov;
   private menuLookY: number = MENU_CAMERA.lookY;
@@ -184,7 +187,7 @@ export class RenderView {
     // The canvas is now blank until the next scheduled frame (up to 33 ms at 30 FPS). Draw again straight away.
     if (this.menu) {
       this.applyMenuOffset();
-      if (!this.renderer.getContext().isContextLost()) this.drawMenu(0);
+      if (!this.renderer.getContext().isContextLost()) this.drawMenu(0); // no-op while the showroom is suspended
     } else if (this.lastPrev && this.lastCur && !this.renderer.getContext().isContextLost()) this.draw(this.lastPrev, this.lastCur, this.lastAlpha, 0);
   }
 
@@ -216,6 +219,20 @@ export class RenderView {
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.car.set(0, 0, 0, 0);
+  }
+
+  /**
+   * Pause or resume drawing of the showroom. While hidden behind other screens nothing is rendered (the scene and the car stay
+   * loaded, so coming back is instant). Resuming draws one frame straight away so there is no blank or stale frame.
+   */
+  setMenuVisible(visible: boolean): void {
+    if (visible === this.menuVisible) return;
+    this.menuVisible = visible;
+    if (visible && this.menu && !this.renderer.getContext().isContextLost()) this.drawMenu(0);
+  }
+
+  get menuDrawing(): boolean {
+    return this.menuVisible;
   }
 
   /** Shift the 3D view to the right by this many CSS pixels so the car sits beside the menu column. */
@@ -257,13 +274,14 @@ export class RenderView {
     this.orbit.end();
   }
   /** Current showroom view state, for tests and debugging. */
-  menuState(): { yaw: number; pitch: number; auto: boolean; dragging: boolean; fov: number } {
-    return { yaw: this.orbit.yaw, pitch: this.orbit.pitch, auto: this.orbit.autoActive, dragging: this.orbit.dragging, fov: this.camera.fov };
+  menuState(): { yaw: number; pitch: number; auto: boolean; dragging: boolean; fov: number; drawing: boolean; draws: number } {
+    return { yaw: this.orbit.yaw, pitch: this.orbit.pitch, auto: this.orbit.autoActive, dragging: this.orbit.dragging, fov: this.camera.fov, drawing: this.menuVisible, draws: this.menuDraws };
   }
 
   /** One showroom frame: the car turns slowly unless the player is turning it by hand. frameMs is the time since the last frame. */
   drawMenu(frameMs: number): void {
-    if (!this.menu) return;
+    if (!this.menu || !this.menuVisible) return;
+    this.menuDraws++;
     this.orbit.update(Math.min(frameMs, 100) / 1000);
     this.car.set(0, 0, this.orbit.yaw, 0);
     const dx = MENU_CAMERA.x;

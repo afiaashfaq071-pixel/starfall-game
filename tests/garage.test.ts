@@ -1,5 +1,5 @@
 import { ok, run, test } from './harness';
-import { COINS_KEY, GARAGE_KEY, GARAGE_OPTIONS, Garage, MAX_LEVEL, PAINTS, UPGRADE_IDS, coinsFromQuery, upgradeCost } from '../src/game/garage';
+import { COINS_KEY, GARAGE_KEY, STARTING_COINS, WELCOME_KEY, initWallet, GARAGE_OPTIONS, Garage, MAX_LEVEL, PAINTS, UPGRADE_IDS, coinsFromQuery, upgradeCost } from '../src/game/garage';
 import type { StorageLike } from '../src/save/best-score';
 
 function mem(init: Record<string, string> = {}): StorageLike & { data: Record<string, string> } {
@@ -131,6 +131,86 @@ test('?coins=N link parsing', () => {
   ok(coinsFromQuery('?coins=500', true) === 500, '500 in a development build');
   ok(coinsFromQuery('', true) === null && coinsFromQuery('?coins=abc', true) === null && coinsFromQuery('?coins=-4', true) === null, 'invalid');
   ok(coinsFromQuery('?coins=500', false) === null && coinsFromQuery('?coins=1&coins=2', false) === null && coinsFromQuery('?x=1&coins=999999999', false) === null, 'ignored completely in a production build');
+});
+
+test('new player: first entry gives exactly 10,000 coins, saved in gripline.coins', () => {
+  const s = mem();
+  const g = new Garage(s);
+  ok(STARTING_COINS === 10000 && g.coins === 10000, `coins ${g.coins}`);
+  ok(s.data[COINS_KEY] === '10000' && s.data[WELCOME_KEY] === '1', 'wallet and marker saved');
+});
+
+test('reload / repeated start-up never awards the welcome balance again', () => {
+  const s = mem();
+  new Garage(s);
+  const again = new Garage(s);
+  const third = new Garage(s);
+  ok(again.coins === 10000 && third.coins === 10000 && s.data[COINS_KEY] === '10000', 'still exactly 10,000, not 20,000');
+  ok(initWallet(s) === 10000 && initWallet(s) === 10000, 'calling initialisation twice is harmless');
+});
+
+test('existing balance of 5,000 stays 5,000', () => {
+  const g = new Garage(mem({ [COINS_KEY]: '5000' }));
+  ok(g.coins === 5000, `${g.coins}`);
+});
+
+test('existing balance of zero stays zero (zero is not a missing wallet)', () => {
+  const s = mem({ [COINS_KEY]: '0' });
+  const g = new Garage(s);
+  ok(g.coins === 0 && new Garage(s).coins === 0, 'zero kept, also after reload');
+  ok(s.data[WELCOME_KEY] === '1', 'marker set so it can never be awarded later');
+});
+
+test('a player who spent coins keeps the remainder after reload', () => {
+  const s = mem();
+  const g = new Garage(s);
+  g.raise('speed');
+  g.raise('speed');
+  const spent = upgradeCost(0) + upgradeCost(1);
+  ok(g.done().ok && g.coins === 10000 - spent, 'deducted');
+  ok(new Garage(s).coins === 10000 - spent, `remaining ${10000 - spent} kept, no new welcome balance`);
+});
+
+test('damaged saved wallet is handled safely without awarding coins', () => {
+  const s = mem({ [COINS_KEY]: 'garbage' });
+  const g = new Garage(s);
+  ok(g.coins === 0 && s.data[COINS_KEY] === '0' && s.data[WELCOME_KEY] === '1', 'repaired to 0');
+  ok(new Garage(s).coins === 0, 'stays 0 on the next start');
+  const neg = new Garage(mem({ [COINS_KEY]: '-50' }));
+  ok(neg.coins === 0, 'negative is 0');
+});
+
+test('marker present but wallet missing: no second award', () => {
+  const s = mem({ [WELCOME_KEY]: '1' });
+  ok(new Garage(s).coins === 0, 'no award when the marker says it was already given');
+});
+
+test('storage failures: write failure still gives a session balance; read failure never loops', () => {
+  const bad: StorageLike = { getItem: () => null, setItem: () => { throw new Error('quota'); } };
+  ok(new Garage(bad).coins === 10000, 'session balance when nothing can be saved');
+  const unreadable: StorageLike = { getItem: () => { throw new Error('denied'); }, setItem: () => undefined };
+  ok(new Garage(unreadable).coins === 10000, 'unreadable storage');
+  ok(new Garage(null).coins === 10000, 'no storage at all');
+});
+
+test('purchases from the welcome balance deduct correctly and refuse when short', () => {
+  const g = new Garage(mem());
+  for (let i = 0; i < MAX_LEVEL; i++) g.raise('speed');
+  ok(g.pendingLevel('speed') === MAX_LEVEL, 'whole speed line affordable from 10,000');
+  let total = 0;
+  for (let l = 0; l < MAX_LEVEL; l++) total += upgradeCost(l);
+  ok(g.pendingCost() === total && total < 10000, `speed line costs ${total}`);
+  ok(g.done().ok && g.coins === 10000 - total, 'deducted exactly');
+  const poor = new Garage(mem({ [COINS_KEY]: '50' }));
+  const r = poor.raise('speed');
+  ok(!r.ok && r.reason === 'coins' && poor.coins === 50, 'insufficient balance prevents purchase');
+});
+
+test('a hand-set development wallet is never topped up with the welcome balance', () => {
+  const s = mem();
+  const g = new Garage(s);
+  g.grantCoins(0);
+  ok(new Garage(s).coins === 0, 'zero set by hand stays zero');
 });
 
 void run();

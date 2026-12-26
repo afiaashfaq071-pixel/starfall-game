@@ -58,6 +58,15 @@ export interface ShowroomLayout {
   /** Garage screen: details panel (left) width and the sideways shift (px) that centres the car in the free area to its right. */
   garagePanelW: number;
   garageShift: number;
+  /** Premium menu: banner height (CSS px; the artwork keeps its 16:9 ratio), PLAY button size, bottom navigation height. */
+  bannerH: number;
+  playH: number;
+  navH: number;
+  /** Featured panel width on the right, and whether it shows only its compact form (short phones). */
+  featW: number;
+  featCompact: boolean;
+  /** Sideways shift of the 3D view in the main menu (negative = car moves left of centre, clear of the right panel). */
+  menuShift: number;
 }
 
 /** Sizes for the showroom screen so nothing overlaps on short landscape phones or large monitors. Pure, unit tested. */
@@ -71,9 +80,15 @@ export function computeShowroomLayout(w: number, h: number): ShowroomLayout {
   const avail = height - bar - base.pad * 2 - (base.primaryH + base.pad);
   const tile = Math.round(clamp((avail - 3 * tileGap) / 4, minTile, 66));
   const rightColumnH = 4 * tile + 3 * tileGap;
-  const playW = Math.round(clamp(width * 0.14, 120, 180));
   const garageW = Math.round(clamp(width * 0.1, 92, 130));
   const garagePanelW = Math.round(clamp(width * 0.32, 220, 360));
   const garageShift = Math.round((garagePanelW + base.pad) / 2); // panel on the left, car moves right
-  return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift };
+  const bannerH = height >= 600 ? 30 : height >= 400 ? 28 : 26;
+  const playH = Math.round(clamp(56 + (height - 360) * (12 / 360), 56, 68));
+  const playW = Math.round(clamp(176 + (width - 640) * 0.1, 176, 240));
+  const navH = height >= 600 ? 48 : MIN_TARGET;
+  const featCompact = height < 400;
+  const featW = Math.round(clamp(width * 0.235, featCompact ? 196 : 224, 320));
+  const menuShift = -Math.round((featW + base.pad) * 0.42);
+  return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift, bannerH, playH, navH, featW, featCompact, menuShift };
 }
