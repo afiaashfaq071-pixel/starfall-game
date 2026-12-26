@@ -2855,3 +2855,15 @@ body:not([data-screen='game']) #pause-btn {
     letter-spacing: 0.03em;
   }
 }
+
+/* =====================================================================
+   P1.8c: taller Mode and City cards (about +17%). Widths unchanged; the artwork gets the extra height.
+   The source pictures are 16:9; they are cropped at the sides (object-fit: cover), never stretched.
+   ===================================================================== */
+.sel--modes .sel-card--mode .sel-card__art {
+  aspect-ratio: 1.4 / 1;
+}
+.sel-card--map .sel-card__preview,
+.sel__row--maps[data-count] .sel-card--map .sel-card__preview {
+  aspect-ratio: 1.45 / 1;
+}
