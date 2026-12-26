@@ -128,8 +128,9 @@ test('corrupt or hostile saved data falls back to safe values', () => {
 });
 
 test('?coins=N link parsing', () => {
-  ok(coinsFromQuery('?coins=500') === 500, '500');
-  ok(coinsFromQuery('') === null && coinsFromQuery('?coins=abc') === null && coinsFromQuery('?coins=-4') === null, 'invalid');
+  ok(coinsFromQuery('?coins=500', true) === 500, '500 in a development build');
+  ok(coinsFromQuery('', true) === null && coinsFromQuery('?coins=abc', true) === null && coinsFromQuery('?coins=-4', true) === null, 'invalid');
+  ok(coinsFromQuery('?coins=500', false) === null && coinsFromQuery('?coins=1&coins=2', false) === null && coinsFromQuery('?x=1&coins=999999999', false) === null, 'ignored completely in a production build');
 });
 
 void run();

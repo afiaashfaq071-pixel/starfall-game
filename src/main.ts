@@ -382,7 +382,7 @@ async function boot(root: HTMLElement): Promise<void> {
     let skipSplash: (() => void) | null = null;
 
   const garage = new Garage(browserStorage());
-  const grant = coinsFromQuery(window.location.search); // development and test links only
+  const grant = import.meta.env.DEV ? coinsFromQuery(window.location.search, true) : null; // development builds only; production never reads the address
   if (grant !== null) garage.grantCoins(grant);
   const paintHex = (id: string): number => findPaint(id)?.hex ?? 0xe0472f;
   let lay: ShowroomLayout | null = null;

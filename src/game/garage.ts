@@ -196,8 +196,13 @@ export class Garage {
   }
 }
 
-/** ?coins=N from the page address (development and test links only). Returns null when absent or invalid. */
-export function coinsFromQuery(search: string): number | null {
+/**
+ * ?coins=N from the page address: a DEVELOPMENT-ONLY testing shortcut. `isDev` must come from the build (Vite's
+ * import.meta.env.DEV, false in every production build); when it is false the parameter is ignored completely.
+ * Returns null when not allowed, absent or invalid.
+ */
+export function coinsFromQuery(search: string, isDev: boolean): number | null {
+  if (!isDev) return null;
   const v = new URLSearchParams(search).get('coins');
   if (v === null || !/^\d{1,9}$/.test(v)) return null;
   return Number(v);
