@@ -10,6 +10,7 @@ import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
 import type { MapEnvironmentRuntime } from '../maps/world';
 import { renderSettings, type RenderSettings } from './render-settings';
+import { MenuOrbit } from './menu-orbit';
 import { MENU_CAMERA, MENU_ENV, MenuStage } from './menu-stage';
 
 export interface RenderEvents {
@@ -24,6 +25,8 @@ export interface GlInfo {
 }
 
 /** Draws the loaded map, the placeholder car and the chase camera. Map content is added through `sceneHost`. */
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
 export class RenderView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -47,7 +50,9 @@ export class RenderView {
   private sizeKey = '';
   // Main-menu showroom. Non-null only while the menu is shown.
   private menu: MenuStage | null = null;
-  private menuTime = 0;
+  private orbit = new MenuOrbit();
+  private menuFov: number = MENU_CAMERA.fov;
+  private menuLookY: number = MENU_CAMERA.lookY;
   private menuShift = 0;
   private readonly observer: ResizeObserver;
   /** ?cam=top: a high overhead view for checking skid marks and arena layout. Debug only. */
@@ -193,10 +198,10 @@ export class RenderView {
   enterMenu(): void {
     if (this.menu) return;
     this.menu = new MenuStage(this.scene, this.tier.name);
-    this.menuTime = 0;
+    this.orbit.reset();
     if (this.fxView) this.fxView.setSuspended(true);
     this.applyEnvironment(MENU_ENV, tierQuality(this.tier));
-    this.camera.fov = MENU_CAMERA.fov;
+    this.camera.fov = this.menuFov;
     this.camera.updateProjectionMatrix();
     this.applyMenuOffset();
     this.drawMenu(0);
@@ -226,13 +231,50 @@ export class RenderView {
     this.camera.setViewOffset(w, h, -this.menuShift, 0, w, h);
   }
 
-  /** One showroom frame: the car turns slowly. frameMs is the time since the last frame. */
+  /** Body colour of the car (garage paint). */
+  setCarPaint(hex: number): void {
+    this.car.setPaint(hex);
+  }
+
+  /** Zoom and look height of the showroom camera. A smaller fov makes the car larger. */
+  setMenuView(fov: number, lookY: number): void {
+    this.menuFov = fov;
+    this.menuLookY = lookY;
+    if (this.menu && this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Manual rotation of the showroom car (pointer drag). Ignored outside the menu. */
+  menuDragStart(): void {
+    if (this.menu) this.orbit.begin();
+  }
+  menuDrag(dx: number, dy: number): void {
+    if (this.menu) this.orbit.drag(dx, dy);
+  }
+  menuDragEnd(): void {
+    this.orbit.end();
+  }
+  /** Current showroom view state, for tests and debugging. */
+  menuState(): { yaw: number; pitch: number; auto: boolean; dragging: boolean; fov: number } {
+    return { yaw: this.orbit.yaw, pitch: this.orbit.pitch, auto: this.orbit.autoActive, dragging: this.orbit.dragging, fov: this.camera.fov };
+  }
+
+  /** One showroom frame: the car turns slowly unless the player is turning it by hand. frameMs is the time since the last frame. */
   drawMenu(frameMs: number): void {
     if (!this.menu) return;
-    this.menuTime += Math.min(frameMs, 100) / 1000;
-    this.car.set(0, 0, this.menuTime * 0.35 + 0.6, 0);
-    this.camera.position.set(MENU_CAMERA.x, MENU_CAMERA.y, MENU_CAMERA.z);
-    this.camera.lookAt(0, MENU_CAMERA.lookY, 0);
+    this.orbit.update(Math.min(frameMs, 100) / 1000);
+    this.car.set(0, 0, this.orbit.yaw, 0);
+    const dx = MENU_CAMERA.x;
+    const dz = MENU_CAMERA.z;
+    const r = Math.hypot(dx, dz);
+    const az = Math.atan2(dx, dz);
+    const base = Math.atan2(MENU_CAMERA.y - MENU_CAMERA.lookY, r);
+    const elev = clamp(base + this.orbit.pitch, 0.02, 1.2);
+    const dist = Math.hypot(r, MENU_CAMERA.y - MENU_CAMERA.lookY);
+    this.camera.position.set(Math.sin(az) * Math.cos(elev) * dist, this.menuLookY + Math.sin(elev) * dist, Math.cos(az) * Math.cos(elev) * dist);
+    this.camera.lookAt(0, this.menuLookY, 0);
     this.renderer.render(this.scene, this.camera);
   }
 

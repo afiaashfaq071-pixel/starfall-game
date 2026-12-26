@@ -33,13 +33,15 @@ const PARTS: BoxPart[] = [
 export class CarView {
   readonly group = new Group();
   private readonly frontWheels: Group[] = [];
+  private readonly colourAttr: BufferAttribute;
 
   constructor() {
     const data = buildBoxes(PARTS);
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new BufferAttribute(data.normals, 3));
-    geo.setAttribute('color', new BufferAttribute(data.colors, 3));
+    this.colourAttr = new BufferAttribute(data.colors, 3);
+    geo.setAttribute('color', this.colourAttr);
     geo.setIndex(new BufferAttribute(data.indices, 1));
     const body = new Mesh(geo, new MeshLambertMaterial({ vertexColors: true }));
     body.castShadow = true;
@@ -61,6 +63,17 @@ export class CarView {
     place(-0.95, 1.3, true);
     place(0.95, -1.3, false);
     place(-0.95, -1.3, false);
+  }
+
+  /** Repaint the body (and a darker roof). Glass, lights, spoiler and tyres keep their colours. */
+  setPaint(hex: number): void {
+    const c = new Color(hex);
+    const fill = (part: number, k: number): void => {
+      for (let v = part * 24; v < part * 24 + 24; v++) this.colourAttr.setXYZ(v, c.r * k, c.g * k, c.b * k);
+    };
+    fill(0, 1);
+    fill(2, 0.8);
+    this.colourAttr.needsUpdate = true;
   }
 
   /** psi: heading; delta: right-positive front wheel angle (heading increases to the left). */

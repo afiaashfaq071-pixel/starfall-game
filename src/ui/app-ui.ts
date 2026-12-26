@@ -4,7 +4,7 @@ import type { FeatureId, ScreenId } from './flow';
 import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from './menu-layout';
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
-import { CAR_CATALOG, CarSelection } from '../game/cars';
+import { GARAGE_OPTIONS, MAX_LEVEL, PAINTS, UPGRADE_LABEL, findPaint, isUpgrade, type Garage, type GarageOption } from '../game/garage';
 import type { ControlLayout, FpsOption } from '../save/settings';
 import { FPS_OPTIONS } from '../save/settings';
 import { SelectScreens } from './select-screens';
@@ -42,6 +42,12 @@ export interface UiHandlers {
   /** Mobile control layout: apply and save. Returns what is now in force. */
   onControls(layout: ControlLayout): ControlLayout;
   getControls(): ControlLayout;
+  /** Garage data: wallet, upgrades and paint (pending until DONE). */
+  garage: Garage;
+  /** Show this body colour on the car (preview while choosing, or the saved colour after leaving). */
+  onPaint(hex: number): void;
+  /** Manual turning of the main-menu car by pointer drag. */
+  onMenuDrag(phase: 'start' | 'move' | 'end', dx: number, dy: number): void;
   /** Layout changed (first call and on resize): the caller decides the 3D view shift for the current screen. */
   onLayout(l: ShowroomLayout): void;
 }
@@ -104,10 +110,13 @@ export class AppUI {
   private qualityChip!: HTMLElement;
   private qualityButtons = new Map<TierName, HTMLButtonElement>();
   private qualityNote!: HTMLElement;
-  private cardButtons = new Map<string, HTMLButtonElement>();
-  private garageTitle!: HTMLElement;
-  private garageNote!: HTMLElement;
-  private readonly cars = new CarSelection();
+  private readonly garageOpts = new Map<GarageOption, HTMLButtonElement>();
+  private garageOpt: GarageOption = 'speed';
+  private garageBody!: HTMLElement;
+  private garageMsg!: HTMLElement;
+  private garageDone!: HTMLButtonElement;
+  private garageCoins!: HTMLElement;
+  private menuCoins!: HTMLElement;
   private layout: ShowroomLayout | null = null;
   private qualityBusy = false;
   private keyboardMode = false;
@@ -286,8 +295,9 @@ export class AppUI {
     const retry = button({ label: 'Retry', kind: 'secondary', onClick: () => this.h.onRetryRun() });
     retry.dataset.pause = 'retry';
     const q = el('div', 'pause__group');
-    q.append(el('span', 'pause__label', 'Graphics quality'));
+    q.append(this.pauseToggle('Graphics', 'graphics'));
     const qs = el('div', 'segmented');
+    qs.hidden = true;
     qs.setAttribute('role', 'group');
     qs.setAttribute('aria-label', 'Graphics quality');
     for (const name of TIER_NAMES) {
@@ -298,8 +308,9 @@ export class AppUI {
     }
     q.append(qs);
     const f = el('div', 'pause__group');
-    f.append(el('span', 'pause__label', 'FPS settings'));
+    f.append(this.pauseToggle('FPS', 'fps'));
     const fs = el('div', 'segmented');
+    fs.hidden = true;
     fs.setAttribute('role', 'group');
     fs.setAttribute('aria-label', 'FPS settings');
     for (const n of FPS_OPTIONS) {
@@ -311,8 +322,9 @@ export class AppUI {
     f.append(fs);
     // The same saved preference as Settings > Controls: one handler pair, one storage key.
     const k = el('div', 'pause__group');
-    k.append(el('span', 'pause__label', 'Controls'));
+    k.append(this.pauseToggle('Controls', 'controls'));
     const ks = el('div', 'segmented');
+    ks.hidden = true;
     ks.setAttribute('role', 'group');
     ks.setAttribute('aria-label', 'Driving controls');
     for (const [id, label] of CONTROL_CHOICES) {
@@ -336,6 +348,31 @@ export class AppUI {
     panel.append(scroll);
     s.append(panel);
     this.screens.set('pause', s);
+  }
+
+  private readonly pauseGroups = new Map<string, { btn: HTMLButtonElement; row: () => HTMLElement | null; value: HTMLElement }>();
+
+  /** The button that opens or closes one settings group in the pause menu. Only one group is open at a time. */
+  private pauseToggle(label: string, key: string): HTMLButtonElement {
+    const b = el('button', 'ui-btn ui-btn--secondary pause__toggle');
+    b.type = 'button';
+    b.dataset.pauseGroup = key;
+    b.setAttribute('aria-expanded', 'false');
+    const value = el('span', 'pause__value');
+    b.append(el('span', 'pause__toggle-label', label), value);
+    this.pauseGroups.set(key, { btn: b, row: () => b.parentElement?.querySelector<HTMLElement>('.segmented') ?? null, value });
+    b.addEventListener('click', () => this.openPauseGroup(b.getAttribute('aria-expanded') === 'true' ? null : key));
+    return b;
+  }
+
+  openPauseGroup(key: string | null): void {
+    for (const [k, g] of this.pauseGroups) {
+      const open = k === key;
+      g.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      g.btn.classList.toggle('is-open', open);
+      const row = g.row();
+      if (row) row.hidden = !open;
+    }
   }
 
   private async choosePauseQuality(name: TierName): Promise<void> {
@@ -369,6 +406,13 @@ export class AppUI {
       b.classList.toggle('is-selected', n === f);
       b.setAttribute('aria-pressed', n === f ? 'true' : 'false');
     }
+    const g = this.pauseGroups;
+    const tier = this.h.getQuality();
+    if (g.get('graphics')) g.get('graphics')!.value.textContent = TIER_LABEL[tier];
+    if (g.get('fps')) g.get('fps')!.value.textContent = `${f} FPS`;
+    const cl = this.h.getControls();
+    const clLabel = CONTROL_CHOICES.find(([id]) => id === cl)?.[1] ?? '';
+    if (g.get('controls')) g.get('controls')!.value.textContent = clLabel;
     this.refreshQuality();
     this.refreshControls();
   }
@@ -387,9 +431,10 @@ export class AppUI {
 
     // Top right: currency, quality status, fullscreen.
     const top = el('div', 'menu__top');
-    const coins = chip('coin', '0');
-    coins.root.setAttribute('aria-label', 'Coins: 0 (temporary value)');
-    coins.root.title = 'Temporary value. The economy is not built yet.';
+    const coins = chip('coin', String(this.h.garage.coins));
+    this.menuCoins = coins.value;
+    coins.root.title = 'Your coins. Earning coins is not built yet.';
+    coins.root.dataset.coins = '';
     this.qualityChip = el('div', 'ui-chip ui-chip--text');
     this.qualityChip.title = 'Graphics quality (change in Settings)';
     const full = button({ label: 'Fullscreen', kind: 'secondary', iconOnly: true, icon: 'fullscreen', onClick: () => this.h.onFullscreen() });
@@ -422,68 +467,220 @@ export class AppUI {
     this.toast = el('div', 'menu__toast');
     this.toast.setAttribute('role', 'status');
     s.append(profile, top, right, left, mid, act, this.toast);
+    this.attachMenuDrag(s);
     this.screens.set('menu', s);
+  }
+
+  /** Drag on empty space turns the showroom car. Presses that start on a button, tile or chip are left alone. */
+  private attachMenuDrag(s: HTMLElement): void {
+    let id: number | null = null;
+    let lx = 0;
+    let ly = 0;
+    s.addEventListener('pointerdown', (e) => {
+      if (id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if ((e.target as HTMLElement).closest('button, a, .ui-tile, .ui-chip, .profile')) return;
+      id = e.pointerId;
+      lx = e.clientX;
+      ly = e.clientY;
+      try {
+        s.setPointerCapture(id);
+      } catch {
+        /* capture is optional */
+      }
+      this.h.onMenuDrag('start', 0, 0);
+      e.preventDefault();
+    });
+    s.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      this.h.onMenuDrag('move', e.clientX - lx, e.clientY - ly);
+      lx = e.clientX;
+      ly = e.clientY;
+    });
+    const stop = (e: PointerEvent): void => {
+      if (e.pointerId !== id) return;
+      id = null;
+      this.h.onMenuDrag('end', 0, 0);
+    };
+    s.addEventListener('pointerup', stop);
+    s.addEventListener('pointercancel', stop);
+    s.addEventListener('lostpointercapture', stop);
   }
 
   private buildGarage(): void {
     const s = el('section', 'screen garage');
     s.setAttribute('aria-label', 'Garage');
     const head = this.header('Garage', () => this.h.onBack());
+    const coins = chip('coin', String(this.h.garage.coins));
+    this.garageCoins = coins.value;
+    coins.root.classList.add('garage__coins');
+    coins.root.title = 'Your coins';
+    head.append(coins.root);
 
+    // Left: details of the selected modification. The car stays visible on the right.
     const panel = el('div', 'ui-panel garage__panel');
-    this.garageTitle = el('h3', 'ui-title');
-    this.garageNote = el('p', 'ui-text');
-    const rows = el('dl', 'garage__rows');
-    for (const [k, v] of [
-      ['Model', 'Placeholder (box shapes)'],
-      ['Status', 'In development'],
-      ['Specifications', 'Not available yet'],
-    ]) {
-      rows.append(el('dt', undefined, k), el('dd', undefined, v));
-    }
-    panel.append(el('p', 'menu__note', 'Selected car'), this.garageTitle, this.garageNote, rows, button({ label: 'Modification', kind: 'secondary', small: true, onClick: () => this.h.onFeature('modification') }));
+    this.garageBody = el('div', 'garage__body');
+    this.garageMsg = el('p', 'garage__msg');
+    this.garageMsg.setAttribute('role', 'status');
+    panel.append(this.garageBody, this.garageMsg, el('p', 'garage__fine', 'Upgrades are saved, but they do not change how the car drives yet. That comes in Phase 2.'));
 
-    const strip = el('div', 'garage__cards');
-    strip.setAttribute('role', 'group');
-    strip.setAttribute('aria-label', 'Car selection');
-    for (const car of CAR_CATALOG) {
-      const b = el('button', 'car-card');
+    // Bottom: five options and DONE.
+    const bar = el('div', 'garage__opts');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Customization');
+    for (const opt of GARAGE_OPTIONS) {
+      const b = el('button', 'garage-opt');
       b.type = 'button';
-      b.dataset.car = car.id;
-      b.append(el('span', 'car-card__name', car.name), el('span', 'car-card__state'));
-      b.addEventListener('click', () => this.pickCar(car.id));
-      this.cardButtons.set(car.id, b);
-      strip.append(b);
+      b.dataset.opt = opt;
+      b.append(el('span', 'garage-opt__name', opt === 'paint' ? 'Paint' : UPGRADE_LABEL[opt]), el('span', 'garage-opt__sub'));
+      b.addEventListener('click', () => this.pickGarageOption(opt));
+      this.garageOpts.set(opt, b);
+      bar.append(b);
     }
-    s.append(head, panel, strip);
+    this.garageDone = button({ label: 'Done', kind: 'primary', onClick: () => this.garageConfirm() });
+    this.garageDone.classList.add('garage__done');
+    this.garageDone.dataset.garage = 'done';
+    this.garageDone.hidden = true;
+    s.append(head, panel, bar, this.garageDone);
     this.screens.set('garage', s);
     this.refreshGarage();
   }
 
-  private pickCar(id: string): void {
-    if (!this.cars.select(id)) {
-      this.showToast('That car is planned. Its model is not integrated yet.', 'garage');
-      return;
+  private pickGarageOption(opt: GarageOption): void {
+    this.garageOpt = opt;
+    this.garageMsg.textContent = '';
+    this.refreshGarage();
+  }
+
+  private garageConfirm(): void {
+    const g = this.h.garage;
+    const r = g.done();
+    if (r.ok) {
+      this.garageMsg.textContent = r.spent > 0 ? `Saved. ${r.spent} coins spent.` : 'Saved.';
+      this.garageMsg.dataset.kind = 'ok';
+    } else if (r.reason === 'coins') {
+      this.garageMsg.textContent = `Not enough coins. You need ${r.need ?? 0} more.`;
+      this.garageMsg.dataset.kind = 'warn';
+    } else if (r.reason === 'save') {
+      this.garageMsg.textContent = 'Could not save. Nothing was spent.';
+      this.garageMsg.dataset.kind = 'warn';
     }
     this.refreshGarage();
   }
 
-  private refreshGarage(): void {
-    const sel = this.cars.selected;
-    this.garageTitle.textContent = sel.name;
-    this.garageNote.textContent = sel.note;
-    for (const car of CAR_CATALOG) {
-      const b = this.cardButtons.get(car.id);
-      if (!b) continue;
-      const selected = car.id === this.cars.selectedId;
-      const planned = car.status === 'planned';
-      b.classList.toggle('is-selected', selected);
-      b.classList.toggle('is-planned', planned);
-      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
-      b.setAttribute('aria-disabled', planned ? 'true' : 'false');
-      const state = b.querySelector('.car-card__state');
-      if (state) state.textContent = selected ? 'Selected' : planned ? 'Planned' : 'Available';
+  private garageStep(id: 'speed' | 'acceleration' | 'handling' | 'braking', dir: 1 | -1): void {
+    const g = this.h.garage;
+    if (dir === 1) {
+      const r = g.raise(id);
+      if (r.ok) {
+        this.garageMsg.textContent = '';
+      } else if (r.reason === 'coins') {
+        this.garageMsg.textContent = `Not enough coins. You need ${r.need ?? 0} more.`;
+        this.garageMsg.dataset.kind = 'warn';
+      } else {
+        this.garageMsg.textContent = 'Already at the maximum level.';
+        this.garageMsg.dataset.kind = 'warn';
+      }
+    } else {
+      g.lower(id);
+      this.garageMsg.textContent = '';
     }
+    this.refreshGarage();
+  }
+
+  private garagePaint(id: string): void {
+    const g = this.h.garage;
+    if (!g.setPaint(id)) return;
+    const p = findPaint(id);
+    if (p) this.h.onPaint(p.hex);
+    this.garageMsg.textContent = '';
+    this.refreshGarage();
+  }
+
+  /** Called when the garage is left without DONE: pending changes are dropped and the saved paint returns. */
+  private discardGarage(): void {
+    const g = this.h.garage;
+    const had = g.hasPending();
+    g.discard();
+    const p = findPaint(g.paint);
+    if (had && p) this.h.onPaint(p.hex);
+    this.garageMsg.textContent = '';
+  }
+
+  private refreshCoins(): void {
+    const n = String(this.h.garage.coins);
+    this.garageCoins.textContent = n;
+    this.menuCoins.textContent = n;
+  }
+
+  private refreshGarage(): void {
+    const g = this.h.garage;
+    this.refreshCoins();
+    const opt = this.garageOpt;
+    for (const o of GARAGE_OPTIONS) {
+      const b = this.garageOpts.get(o);
+      if (!b) continue;
+      b.classList.toggle('is-selected', o === opt);
+      b.setAttribute('aria-pressed', o === opt ? 'true' : 'false');
+      const sub = b.querySelector('.garage-opt__sub');
+      if (!sub) continue;
+      if (isUpgrade(o)) {
+        const pend = g.pendingLevel(o) !== g.level(o);
+        sub.textContent = `Lv ${g.pendingLevel(o)}/${MAX_LEVEL}`;
+        b.classList.toggle('is-pending', pend);
+      } else {
+        sub.textContent = findPaint(g.pendingPaint)?.name ?? '';
+        b.classList.toggle('is-pending', g.pendingPaint !== g.paint);
+      }
+    }
+    const body = this.garageBody;
+    body.replaceChildren();
+    if (isUpgrade(opt)) {
+      const lv = g.level(opt);
+      const pl = g.pendingLevel(opt);
+      body.append(el('h3', 'ui-title garage__title', UPGRADE_LABEL[opt]));
+      const pips = el('div', 'garage__pips');
+      pips.setAttribute('aria-hidden', 'true');
+      for (let i = 1; i <= MAX_LEVEL; i++) pips.append(el('i', i <= lv ? 'is-on' : i <= pl ? 'is-pending' : ''));
+      body.append(pips);
+      const levelText = pl === lv ? `Level ${lv} of ${MAX_LEVEL}` : `Level ${lv} of ${MAX_LEVEL}, going to ${pl}`;
+      const lvEl = el('p', 'garage__level', levelText);
+      lvEl.dataset.level = String(pl);
+      body.append(lvEl);
+      const cost = g.nextCost(opt);
+      const costEl = el('p', 'garage__cost', cost === null ? 'Maximum level reached' : `Next level: ${cost} coins`);
+      costEl.dataset.cost = cost === null ? '' : String(cost);
+      body.append(costEl);
+      const row = el('div', 'garage__btns');
+      const minus = button({ label: 'Less', kind: 'secondary', small: true, onClick: () => this.garageStep(opt, -1) });
+      minus.dataset.garage = 'lower';
+      minus.disabled = pl <= lv;
+      const plus = button({ label: cost === null ? 'Maxed' : 'Upgrade', kind: 'secondary', small: true, onClick: () => this.garageStep(opt, 1) });
+      plus.dataset.garage = 'raise';
+      plus.disabled = cost === null;
+      row.append(minus, plus);
+      body.append(row);
+    } else {
+      body.append(el('h3', 'ui-title garage__title', 'Paint'));
+      body.append(el('p', 'garage__level', findPaint(g.pendingPaint)?.name ?? ''));
+      const grid = el('div', 'garage__swatches');
+      grid.setAttribute('role', 'group');
+      grid.setAttribute('aria-label', 'Paint colour');
+      for (const p of PAINTS) {
+        const b = el('button', 'swatch');
+        b.type = 'button';
+        b.dataset.paint = p.id;
+        b.title = p.name;
+        b.setAttribute('aria-label', p.name);
+        b.setAttribute('aria-pressed', p.id === g.pendingPaint ? 'true' : 'false');
+        b.style.setProperty('--sw', `#${p.hex.toString(16).padStart(6, '0')}`);
+        b.classList.toggle('is-selected', p.id === g.pendingPaint);
+        b.addEventListener('click', () => this.garagePaint(p.id));
+        grid.append(b);
+      }
+      body.append(grid, el('p', 'garage__cost', 'Paint is free'));
+    }
+    if (g.hasPending() && g.pendingCost() > 0) body.append(el('p', 'garage__total', `Total: ${g.pendingCost()} of ${g.coins} coins`));
+    this.garageDone.hidden = !g.hasPending();
   }
 
   private buildSettings(): void {
@@ -540,6 +737,7 @@ export class AppUI {
   private chooseControls(id: ControlLayout): void {
     if (id !== this.h.getControls()) this.h.onControls(id);
     this.refreshControls();
+    this.refreshPause();
   }
 
   /** Show which layout is in force. Selected = pressed state plus a text note, not colour alone. */
@@ -729,6 +927,7 @@ export class AppUI {
       this.softTitle.textContent = FEATURES[feature].title;
       this.softText.textContent = FEATURES[feature].text;
     }
+    if (this.current === 'garage' && to !== 'garage') this.discardGarage();
     if (from && this.current !== to) {
       from.classList.remove('is-active');
       await this.wait(FADE_MS);
@@ -744,18 +943,25 @@ export class AppUI {
     if (!next) return;
     next.inert = false;
     if (to === 'menu' || to === 'garage') this.applyLayout();
+    if (to === 'menu') this.refreshCoins();
     if (to === 'settings') {
       this.refreshQuality();
       this.refreshControls();
     }
-    if (to === 'pause') this.refreshPause();
+    if (to === 'pause') {
+      this.openPauseGroup(null);
+      this.refreshPause();
+    }
     if (to === 'modes') {
       this.select.resetPicks();
       this.select.refreshModes();
     }
     if (to === 'maps') this.select.showMaps();
     if (to === 'confirm') this.select.showConfirm();
-    if (to === 'garage') this.refreshGarage();
+    if (to === 'garage') {
+      this.garageMsg.textContent = '';
+      this.refreshGarage();
+    }
     // One frame so the browser has applied the hidden state before the fade starts.
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
     next.classList.add('is-active');

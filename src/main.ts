@@ -17,6 +17,7 @@ import { TouchTestPanel } from './ui/touch-test';
 import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
+import { Garage, coinsFromQuery, findPaint } from './game/garage';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
 import { loadControls, loadFps, loadQuality, saveControls, saveFps, saveQuality, type ControlLayout, type FpsOption } from './save/settings';
 import { LoadingMeter } from './app/loading-meter';
@@ -366,6 +367,10 @@ const SPLASH_MS = 2000; // brand display time. The player can skip after SKIP_AF
 const SPLASH_SKIP_AFTER_MS = 600;
 const BANNER_MS = 2000; // the GRIPLINE banner stage after the splash, skippable like the splash
 const LOADING_MIN_MS = 2500; // the loading screen stays at least this long; the percentage is paced by it but never exceeds the real progress
+const MENU_FOV = 30.5; // was 34: about 11% larger car
+const MENU_LOOK_Y = 0.55;
+const GARAGE_FOV = 27;
+const GARAGE_LOOK_Y = 0.2;
 const SLOW_NOTICE_MS = 15000;
 
 async function boot(root: HTMLElement): Promise<void> {
@@ -376,6 +381,10 @@ async function boot(root: HTMLElement): Promise<void> {
   let app: App | null = null;
     let skipSplash: (() => void) | null = null;
 
+  const garage = new Garage(browserStorage());
+  const grant = coinsFromQuery(window.location.search); // development and test links only
+  if (grant !== null) garage.grantCoins(grant);
+  const paintHex = (id: string): number => findPaint(id)?.hex ?? 0xe0472f;
   let lay: ShowroomLayout | null = null;
   let softFrom: ScreenId = 'menu';
   let failNextLoad = false; // test hook: makes the next map load fail once, to exercise recovery
@@ -385,6 +394,9 @@ async function boot(root: HTMLElement): Promise<void> {
   const applyShift = (screen: ScreenId): void => {
     const v = shiftFor(screen);
     if (v !== null) app?.view.setMenuShift(v);
+    // The car is shown a little larger in the showroom, and larger still in the garage (bottom bar leaves room under it).
+    if (screen === 'garage') app?.view.setMenuView(GARAGE_FOV, GARAGE_LOOK_Y);
+    else if (screen === 'menu') app?.view.setMenuView(MENU_FOV, MENU_LOOK_Y);
   };
 
   const ui = new AppUI(root, {
@@ -430,6 +442,14 @@ async function boot(root: HTMLElement): Promise<void> {
     getFps: () => ((app?.fps() ?? loadFps(browserStorage()) ?? 30) === 60 ? 60 : 30),
     onControls: (layout) => (app ? app.setControls(layout) : (saveControls(browserStorage(), layout), layout)),
     getControls: () => app?.controls() ?? loadControls(browserStorage()),
+    garage,
+    onPaint: (hex) => app?.view.setCarPaint(hex),
+    onMenuDrag: (phase, dx, dy) => {
+      if (!app) return;
+      if (phase === 'start') app.view.menuDragStart();
+      else if (phase === 'move') app.view.menuDrag(dx, dy);
+      else app.view.menuDragEnd();
+    },
     onLayout: (l) => {
       lay = l;
       applyShift(flow.screen);
@@ -474,6 +494,7 @@ async function boot(root: HTMLElement): Promise<void> {
       weight: 3,
       run: async () => {
         app ??= buildApp({ onPauseRequest: () => void requestPause() });
+        app.view.setCarPaint(paintHex(garage.paint)); // the saved paint is on the car in the showroom and in driving
         ui.refreshQuality();
       },
     },
@@ -520,6 +541,8 @@ async function boot(root: HTMLElement): Promise<void> {
   }
 
   (window as unknown as { griplineUi: unknown }).griplineUi = {
+    menuState: () => app?.view.menuState() ?? null,
+    garage: () => ({ coins: garage.coins, pendingCost: garage.pendingCost(), hasPending: garage.hasPending(), paint: garage.paint, pendingPaint: garage.pendingPaint }),
     screen: () => flow.screen,
     busy: () => flow.busy,
     refused: () => flow.refused,

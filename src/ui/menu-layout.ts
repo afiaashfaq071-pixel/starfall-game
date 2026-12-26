@@ -55,7 +55,7 @@ export interface ShowroomLayout {
   garageW: number;
   /** Space the 4 right tiles use, top to bottom, below the bar and above the bottom row. Always fits. */
   rightColumnH: number;
-  /** Garage screen: info panel width and the sideways shift (px) that centres the car in the free area. */
+  /** Garage screen: details panel (left) width and the sideways shift (px) that centres the car in the free area to its right. */
   garagePanelW: number;
   garageShift: number;
 }
@@ -74,6 +74,6 @@ export function computeShowroomLayout(w: number, h: number): ShowroomLayout {
   const playW = Math.round(clamp(width * 0.14, 120, 180));
   const garageW = Math.round(clamp(width * 0.1, 92, 130));
   const garagePanelW = Math.round(clamp(width * 0.32, 220, 360));
-  const garageShift = -Math.round((garagePanelW + base.pad) / 2);
+  const garageShift = Math.round((garagePanelW + base.pad) / 2); // panel on the left, car moves right
   return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift };
 }

@@ -73,7 +73,7 @@ test('showroom: bottom row and side groups fit across the width', () => {
 test('showroom: garage panel leaves room for the car and shifts it left', () => {
   for (const [w, h] of SIZES) {
     const l = computeShowroomLayout(w, h);
-    ok(l.garagePanelW <= w * 0.4 && l.garageShift < 0, `${w}x${h}: panel ${l.garagePanelW}`);
+    ok(l.garagePanelW <= w * 0.4 && l.garageShift > 0, `${w}x${h}: panel ${l.garagePanelW}`);
   }
 });
 
