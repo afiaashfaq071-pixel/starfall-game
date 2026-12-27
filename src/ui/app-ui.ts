@@ -123,7 +123,7 @@ export class AppUI {
   private controlNote!: HTMLElement;
   private readonly pauseQuality = new Map<TierName, HTMLButtonElement>();
   private readonly pauseFps = new Map<FpsOption, HTMLButtonElement>();
-  private readonly pauseControls = new Map<ControlLayout, HTMLButtonElement>();
+  private readonly settingsFps = new Map<FpsOption, HTMLButtonElement>();
   private pauseNote!: HTMLElement;
   private enterBtn!: HTMLButtonElement;
   private enterResolve: (() => void) | null = null;
@@ -277,15 +277,40 @@ export class AppUI {
     s.setAttribute('role', 'dialog');
     s.setAttribute('aria-modal', 'true');
     const panel = el('div', 'ui-panel pause__panel');
-    panel.append(el('h2', 'pause__title', 'Paused'));
+    panel.dataset.view = 'main';
+    this.pausePanel = panel;
+    this.pauseTitle = el('h2', 'pause__title', 'Paused');
+
+    // View 1: exactly four primary options, in this order.
+    const main = el('div', 'pause__scroll pause__main');
     const resume = button({ label: 'Resume', kind: 'primary', onClick: () => this.h.onResume() });
     resume.dataset.pause = 'resume';
     const retry = button({ label: 'Retry', kind: 'secondary', onClick: () => this.h.onRetryRun() });
     retry.dataset.pause = 'retry';
-    const q = el('div', 'pause__group');
-    q.append(this.pauseToggle('Graphics', 'graphics'));
+    const settings = button({ label: 'Settings', kind: 'secondary', onClick: () => this.setPauseView('settings') });
+    settings.dataset.pause = 'settings';
+    const exit = button({ label: 'Quit Game', kind: 'secondary', onClick: () => this.h.onExitToMenu() });
+    exit.dataset.pause = 'exit';
+    main.append(resume, retry, settings, exit);
+
+    // View 2: compact settings. FPS and Graphics sit side by side in one row, plus a Back button.
+    const set = el('div', 'pause__scroll pause__settings');
+    const row = el('div', 'pause__row');
+    const fpsGroup = el('div', 'pause__field');
+    fpsGroup.append(el('span', 'pause__label', 'FPS'));
+    const fs = el('div', 'segmented');
+    fs.setAttribute('role', 'group');
+    fs.setAttribute('aria-label', 'FPS');
+    for (const n of FPS_OPTIONS) {
+      const b = button({ label: String(n), kind: 'secondary', onClick: () => this.choosePauseFps(n) });
+      b.dataset.fps = String(n);
+      this.pauseFps.set(n, b);
+      fs.append(b);
+    }
+    fpsGroup.append(fs);
+    const gfxGroup = el('div', 'pause__field');
+    gfxGroup.append(el('span', 'pause__label', 'Graphics'));
     const qs = el('div', 'segmented');
-    qs.hidden = true;
     qs.setAttribute('role', 'group');
     qs.setAttribute('aria-label', 'Graphics quality');
     for (const name of TIER_NAMES) {
@@ -294,73 +319,30 @@ export class AppUI {
       this.pauseQuality.set(name, b);
       qs.append(b);
     }
-    q.append(qs);
-    const f = el('div', 'pause__group');
-    f.append(this.pauseToggle('FPS', 'fps'));
-    const fs = el('div', 'segmented');
-    fs.hidden = true;
-    fs.setAttribute('role', 'group');
-    fs.setAttribute('aria-label', 'FPS settings');
-    for (const n of FPS_OPTIONS) {
-      const b = button({ label: `${n} FPS`, kind: 'secondary', onClick: () => this.choosePauseFps(n) });
-      b.dataset.fps = String(n);
-      this.pauseFps.set(n, b);
-      fs.append(b);
-    }
-    f.append(fs);
-    // The same saved preference as Settings > Controls: one handler pair, one storage key.
-    const k = el('div', 'pause__group');
-    k.append(this.pauseToggle('Controls', 'controls'));
-    const ks = el('div', 'segmented');
-    ks.hidden = true;
-    ks.setAttribute('role', 'group');
-    ks.setAttribute('aria-label', 'Driving controls');
-    for (const [id, label] of CONTROL_CHOICES) {
-      const b = button({ label, kind: 'secondary', onClick: () => this.chooseControls(id) });
-      b.dataset.controls = id;
-      this.pauseControls.set(id, b);
-      ks.append(b);
-    }
-    k.append(ks);
-    const groups = el('div', 'pause__groups');
-    groups.append(q, f, k);
-    const quick = el('div', 'pause__quick');
-    quick.append(resume, retry);
+    gfxGroup.append(qs);
+    row.append(fpsGroup, gfxGroup);
     this.pauseNote = el('p', 'ui-text pause__note');
     this.pauseNote.setAttribute('role', 'status');
-    const exit = button({ label: 'Exit to menu', kind: 'secondary', onClick: () => this.h.onExitToMenu() });
-    exit.dataset.pause = 'exit';
-    // The heading stays put; everything below it scrolls when the screen is short.
-    const scroll = el('div', 'pause__scroll');
-    scroll.append(quick, groups, this.pauseNote, exit);
-    panel.append(scroll);
+    const back = button({ label: 'Back', kind: 'secondary', onClick: () => this.setPauseView('main') });
+    back.dataset.pause = 'back';
+    set.append(row, this.pauseNote, back);
+
+    panel.append(this.pauseTitle, main, set);
     s.append(panel);
     this.screens.set('pause', s);
+    this.setPauseView('main');
   }
 
-  private readonly pauseGroups = new Map<string, { btn: HTMLButtonElement; row: () => HTMLElement | null; value: HTMLElement }>();
+  private pausePanel!: HTMLElement;
+  private pauseTitle!: HTMLElement;
 
-  /** The button that opens or closes one settings group in the pause menu. Only one group is open at a time. */
-  private pauseToggle(label: string, key: string): HTMLButtonElement {
-    const b = el('button', 'ui-btn ui-btn--secondary pause__toggle');
-    b.type = 'button';
-    b.dataset.pauseGroup = key;
-    b.setAttribute('aria-expanded', 'false');
-    const value = el('span', 'pause__value');
-    b.append(el('span', 'pause__toggle-label', label), value);
-    this.pauseGroups.set(key, { btn: b, row: () => b.parentElement?.querySelector<HTMLElement>('.segmented') ?? null, value });
-    b.addEventListener('click', () => this.openPauseGroup(b.getAttribute('aria-expanded') === 'true' ? null : key));
-    return b;
-  }
-
-  openPauseGroup(key: string | null): void {
-    for (const [k, g] of this.pauseGroups) {
-      const open = k === key;
-      g.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      g.btn.classList.toggle('is-open', open);
-      const row = g.row();
-      if (row) row.hidden = !open;
-    }
+  /** 'main' = the four options; 'settings' = the compact FPS and Graphics panel. Neither view resumes the game. */
+  setPauseView(view: 'main' | 'settings'): void {
+    this.pausePanel.dataset.view = view;
+    this.pauseTitle.textContent = view === 'main' ? 'Paused' : 'Settings';
+    this.pausePanel.querySelector<HTMLElement>('.pause__main')!.hidden = view !== 'main';
+    this.pausePanel.querySelector<HTMLElement>('.pause__settings')!.hidden = view !== 'settings';
+    if (view === 'settings') this.refreshPause();
   }
 
   private async choosePauseQuality(name: TierName): Promise<void> {
@@ -383,6 +365,12 @@ export class AppUI {
     this.refreshPause();
   }
 
+  /** Main menu Settings: the same saved FPS preference (gripline.fps), applied at once. */
+  private chooseFps(n: FpsOption): void {
+    if (n !== this.h.getFps()) this.h.onFps(n);
+    this.refreshPause();
+  }
+
   refreshPause(): void {
     const q = this.h.getQuality();
     for (const [name, b] of this.pauseQuality) {
@@ -390,17 +378,10 @@ export class AppUI {
       b.setAttribute('aria-pressed', name === q ? 'true' : 'false');
     }
     const f = this.h.getFps();
-    for (const [n, b] of this.pauseFps) {
+    for (const [n, b] of [...this.pauseFps, ...this.settingsFps]) {
       b.classList.toggle('is-selected', n === f);
       b.setAttribute('aria-pressed', n === f ? 'true' : 'false');
     }
-    const g = this.pauseGroups;
-    const tier = this.h.getQuality();
-    if (g.get('graphics')) g.get('graphics')!.value.textContent = TIER_LABEL[tier];
-    if (g.get('fps')) g.get('fps')!.value.textContent = `${f} FPS`;
-    const cl = this.h.getControls();
-    const clLabel = CONTROL_CHOICES.find(([id]) => id === cl)?.[1] ?? '';
-    if (g.get('controls')) g.get('controls')!.value.textContent = clLabel;
     this.refreshQuality();
     this.refreshControls();
   }
@@ -687,6 +668,18 @@ export class AppUI {
     this.qualityNote.setAttribute('role', 'status');
     panel.append(seg, this.qualityNote);
 
+    panel.append(el('h3', 'ui-title settings__sub', 'Frame rate'));
+    const fseg = el('div', 'segmented');
+    fseg.setAttribute('role', 'group');
+    fseg.setAttribute('aria-label', 'Frame rate');
+    for (const n of FPS_OPTIONS) {
+      const b = button({ label: `${n} FPS`, kind: 'secondary', onClick: () => this.chooseFps(n) });
+      b.dataset.fps = String(n);
+      this.settingsFps.set(n, b);
+      fseg.append(b);
+    }
+    panel.append(fseg);
+
     panel.append(el('h3', 'ui-title settings__sub', 'Controls'));
     const cseg = el('div', 'segmented');
     cseg.setAttribute('role', 'group');
@@ -728,8 +721,6 @@ export class AppUI {
   refreshControls(): void {
     const cur = this.h.getControls();
     setSelected(this.controlButtons.values(), this.controlButtons.get(cur) ?? null);
-    setSelected(this.pauseControls.values(), this.pauseControls.get(cur) ?? null);
-    for (const [id, b] of this.pauseControls) b.setAttribute('aria-pressed', id === cur ? 'true' : 'false');
     this.controlNote.textContent =
       cur === 'steering' ? 'Steering: turn the wheel with your finger. Touch screens only; keyboard controls are unchanged.' : 'Buttons: left and right buttons. Touch screens only; keyboard controls are unchanged.';
   }
@@ -932,9 +923,10 @@ export class AppUI {
     if (to === 'settings') {
       this.refreshQuality();
       this.refreshControls();
+      this.refreshPause();
     }
     if (to === 'pause') {
-      this.openPauseGroup(null);
+      this.setPauseView('main');
       this.refreshPause();
     }
     if (to === 'modes') {

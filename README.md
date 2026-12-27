@@ -35,9 +35,10 @@ npm run dev                                                # terminal 1: DEV_URL
 npm run build && npm run preview                           # terminal 2: PROD_URL=http://localhost:4173/
 DEV_URL=http://localhost:5173/ PROD_URL=http://localhost:4173/ node tests/browser/menu.browser.cjs
 DEV_URL=http://localhost:5173/ PROD_URL=http://localhost:4173/ node tests/browser/wallet.browser.cjs
+DEV_URL=http://localhost:5173/ node tests/browser/pause.browser.cjs
 ```
 
-They cover the main menu at 1280x720, 915x412 and 640x360 (layout, no overlap or clipping, navigation, PLAY, car drag),
+The pause tests (`pause.browser.cjs`) cover the four-option pause menu, the FPS/Graphics Settings panel and main-menu FPS. They also cover the main menu at 1280x720, 915x412 and 640x360 (layout, no overlap or clipping, navigation, PLAY, car drag),
 render suspension while the menu is covered (draw-call counts), the Garage, the dev-only Test Drive button, and the new-player wallet.
 Note: `npm i -D playwright` changes `package.json`; do not commit that unless you want Playwright as a project dependency.
 

@@ -553,6 +553,8 @@ async function boot(root: HTMLElement): Promise<void> {
     activeScreens: () => ui.activeCount(),
     mode: () => app?.mode() ?? 'none',
     go: (to: ScreenId, f: FeatureId | null = null) => go(to, f),
+    /** Test hook: change the touch control layout while playing (the pause menu no longer has a Controls option). */
+    setControls: (layout: 'steering' | 'buttons') => (app ? app.setControls(layout) : layout),
     startDrive,
     failNextLoad: () => {
       failNextLoad = true;
