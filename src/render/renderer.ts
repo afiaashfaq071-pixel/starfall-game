@@ -293,6 +293,7 @@ export class RenderView {
     const dist = Math.hypot(r, MENU_CAMERA.y - MENU_CAMERA.lookY);
     this.camera.position.set(Math.sin(az) * Math.cos(elev) * dist, this.menuLookY + Math.sin(elev) * dist, Math.cos(az) * Math.cos(elev) * dist);
     this.camera.lookAt(0, this.menuLookY, 0);
+    this.menu.setCameraHeight(this.camera.position.y + 0.16); // the stage group sits 0.16 below the car origin
     this.renderer.render(this.scene, this.camera);
   }
 
