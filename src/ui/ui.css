@@ -3083,6 +3083,9 @@ body:not([data-screen='game']) #pause-btn {
 .pause .pause__field:last-child {
   flex: 3 1 0;
 }
+.pause .pause__field--wide {
+  flex: 1 1 100%;
+}
 .pause .pause__label {
   font-size: 11px;
   letter-spacing: 0.14em;

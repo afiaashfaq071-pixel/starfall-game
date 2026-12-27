@@ -123,6 +123,7 @@ export class AppUI {
   private controlNote!: HTMLElement;
   private readonly pauseQuality = new Map<TierName, HTMLButtonElement>();
   private readonly pauseFps = new Map<FpsOption, HTMLButtonElement>();
+  private readonly pauseControls = new Map<ControlLayout, HTMLButtonElement>();
   private readonly settingsFps = new Map<FpsOption, HTMLButtonElement>();
   private pauseNote!: HTMLElement;
   private enterBtn!: HTMLButtonElement;
@@ -321,11 +322,26 @@ export class AppUI {
     }
     gfxGroup.append(qs);
     row.append(fpsGroup, gfxGroup);
+    // Same saved touch-control layout (gripline.controls) as the main Settings screen; same handler.
+    const ctlRow = el('div', 'pause__row');
+    const ctlGroup = el('div', 'pause__field pause__field--wide');
+    ctlGroup.append(el('span', 'pause__label', 'Controls'));
+    const cs = el('div', 'segmented');
+    cs.setAttribute('role', 'group');
+    cs.setAttribute('aria-label', 'Touch control layout');
+    for (const [id, label] of CONTROL_CHOICES) {
+      const b = button({ label, kind: 'secondary', onClick: () => this.chooseControls(id) });
+      b.dataset.controls = id;
+      this.pauseControls.set(id, b);
+      cs.append(b);
+    }
+    ctlGroup.append(cs);
+    ctlRow.append(ctlGroup);
     this.pauseNote = el('p', 'ui-text pause__note');
     this.pauseNote.setAttribute('role', 'status');
     const back = button({ label: 'Back', kind: 'secondary', onClick: () => this.setPauseView('main') });
     back.dataset.pause = 'back';
-    set.append(row, this.pauseNote, back);
+    set.append(row, ctlRow, this.pauseNote, back);
 
     panel.append(this.pauseTitle, main, set);
     s.append(panel);
@@ -381,6 +397,11 @@ export class AppUI {
     for (const [n, b] of [...this.pauseFps, ...this.settingsFps]) {
       b.classList.toggle('is-selected', n === f);
       b.setAttribute('aria-pressed', n === f ? 'true' : 'false');
+    }
+    const c = this.h.getControls();
+    for (const [id, b] of this.pauseControls) {
+      b.classList.toggle('is-selected', id === c);
+      b.setAttribute('aria-pressed', id === c ? 'true' : 'false');
     }
     this.refreshQuality();
     this.refreshControls();
