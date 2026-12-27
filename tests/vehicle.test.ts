@@ -2,10 +2,15 @@ import { collideWalls, ARENA_HALF, CAR_RADIUS } from '../src/game/arena';
 import { Game, type GameInput } from '../src/game/game';
 import { DEFAULT_PARAMS, type VehicleParams } from '../src/game/params';
 import {
+  assistShare,
+  copyState,
   createState,
+  driftIntent,
   driveAccel,
   frictionCircle,
   resetState,
+  shapeSteer,
+  stabilityTorque,
   stepVehicle,
   tyreCurve,
   wheelAngle,
@@ -302,6 +307,256 @@ test('INV physics cost per step', () => {
   const ms = ((Date.now() - t0) / n) * 1000; // microseconds per step
   note(`    ${ms.toFixed(2)} microseconds per step on this machine (not a device result)`);
   ok(ms < 500, 'physics step should be far under 0.5 ms');
+});
+
+// ---- P2.1: handling stability and intentional drifting ----
+// How the limits below are chosen. The tyre model peaks at alphaPk = 0.14 rad (8 deg) of slip and sliding grip is 75 % of the peak,
+// so a rear slip angle well past 8 deg means the rear axle is sliding. The lateral acceleration both axles can give together is
+// (muF wf + muR (1 - wf)) g, about 1.1 g. After a steering input is released, lateral velocity decays with the rear tyre's time
+// constant, roughly u alphaPk / capR (about 1 s at 35 m/s), so four seconds is four time constants.
+const ALPHA_PK = P.alphaPk;
+const GRIP_AXLE_G = P.muF * P.wf + P.muR * (1 - P.wf);
+const SPEEDS = [10, 15, 20, 25, 30, 35];
+
+interface Metrics {
+  s: VehicleState;
+  maxAlphaR: number; // peak rear slip angle, rad
+  maxBeta: number; // peak body slip angle, rad
+  maxAy: number; // peak |u r|, m/s^2
+  maxR: number;
+  settle: number; // seconds after `releaseAt` until |r| < 0.1 and |beta| < 3 deg (-1: never)
+  dPsiAfterRelease: number; // heading change from the release until the end, rad
+}
+type Driver = (t: number, s: VehicleState) => VehicleInput;
+
+function drive(u0: number, driver: Driver, seconds: number, releaseAt = 0, p: VehicleParams = P, throttle0 = 0): Metrics {
+  const s = createState();
+  s.u = u0;
+  s.throttleS = throttle0;
+  const m: Metrics = { s, maxAlphaR: 0, maxBeta: 0, maxAy: 0, maxR: 0, settle: -1, dPsiAfterRelease: 0 };
+  let psiRel = NaN;
+  const n = Math.round(seconds / DT);
+  for (let k = 0; k < n; k++) {
+    const t = k * DT;
+    if (Number.isNaN(psiRel) && t >= releaseAt) psiRel = s.psi;
+    stepVehicle(s, driver(t, s), p, DT);
+    ok(Number.isFinite(s.u + s.w + s.r + s.psi + s.drift), 'state must stay finite');
+    m.maxAlphaR = Math.max(m.maxAlphaR, Math.abs(Math.atan2(s.w - p.b * s.r, Math.max(Math.abs(s.u), 1))));
+    m.maxBeta = Math.max(m.maxBeta, Math.abs(s.beta));
+    m.maxAy = Math.max(m.maxAy, Math.abs(s.u * s.r));
+    m.maxR = Math.max(m.maxR, Math.abs(s.r));
+    if (t >= releaseAt && m.settle < 0 && Math.abs(s.r) < 0.1 && Math.abs(s.beta) < (3 * Math.PI) / 180) m.settle = t - releaseAt;
+  }
+  let d = s.psi - psiRel;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  m.dPsiAfterRelease = d;
+  return m;
+}
+/** Steer for `hold` seconds with full throttle, then release the wheel. `keepThrottle` says whether the throttle stays down. */
+function steerThenRelease(steer: number, hold: number, keepThrottle: boolean): Driver {
+  return (t) => inp(t < hold ? steer : 0, t < hold || keepThrottle ? 1 : 0);
+}
+/** A simple driver who catches a slide: steer toward the slide in proportion to its angle, with some throttle. */
+const catcher = (s: VehicleState): VehicleInput => inp(Math.max(-1, Math.min(1, s.beta / 0.35)), 0.4);
+
+test('P2.1 straight line: accelerating from rest and cruising give no rotation or sideways drift', () => {
+  const a = drive(0, () => inp(0, 1), 10);
+  ok(Math.abs(a.s.r) < 1e-9 && Math.abs(a.s.w) < 1e-9 && Math.abs(a.s.psi) < 1e-9, 'acceleration must not yaw the car');
+  for (const u of SPEEDS) {
+    const c = drive(u, () => inp(0, 0), 8);
+    inBand(`no-input cruise at ${u} m/s: peak |r|`, c.maxR, 0, 1e-9);
+    ok(Math.abs(c.s.psi) < 1e-9 && c.s.u > 0, 'no-input cruise keeps its heading and slows by drag only');
+  }
+});
+test('P2.1 low-speed steering is smooth: no yaw overshoot and a steady turn', () => {
+  const s = createState();
+  s.u = 5;
+  const rs: number[] = [];
+  for (let k = 0; k < 180; k++) {
+    stepVehicle(s, inp(0.5, 0.3), P, DT);
+    rs.push(s.r);
+  }
+  const final = rs[rs.length - 1];
+  ok(final > 0.1, 'turns the way it is steered');
+  ok(Math.max(...rs) < final * 1.25, `yaw rate overshoots by more than 25 percent (${Math.max(...rs)} vs ${final})`);
+  for (let k = 1; k < rs.length; k++) ok(Math.abs(rs[k] - rs[k - 1]) < 0.08, 'yaw rate must change smoothly from step to step');
+});
+test('P2.1 steering at 10 to 35 m/s respects the available grip', () => {
+  for (const u of SPEEDS)
+    for (const steer of [0.3, 0.5]) {
+      const m = drive(u, () => inp(steer, 0.3), 3, 0, P, 0.3);
+      inBand(`rear slip at ${u} m/s, steer ${steer} (deg)`, deg(m.maxAlphaR), 0, deg(1.5 * ALPHA_PK));
+      inBand(`lateral accel at ${u} m/s, steer ${steer} (g)`, m.maxAy / 9.81, 0, GRIP_AXLE_G * 1.15);
+      ok(m.s.r > 0, 'steers the right way');
+    }
+});
+test('P2.1 steering release with throttle held: no spin, rotation dies away', () => {
+  for (const u of SPEEDS)
+    for (const [steer, hold] of [[1, 0.3], [1, 0.6], [0.5, 1], [0.5, 2], [0.3, 2]] as const) {
+      const m = drive(u, steerThenRelease(steer, hold, true), 7, hold);
+      const tag = `u=${u} steer=${steer} hold=${hold}s`;
+      ok(deg(m.maxBeta) < 20, `${tag}: slip angle ${deg(m.maxBeta).toFixed(1)} deg is a spin, not grip driving`);
+      // 2.5 x alphaPk is where the tyre curve has finished falling to sliding grip: beyond it the rear axle is fully sliding.
+      ok(deg(m.maxAlphaR) < deg(2.5 * ALPHA_PK), `${tag}: rear slip ${deg(m.maxAlphaR).toFixed(1)} deg means the rear axle is fully sliding`);
+      ok(m.settle >= 0 && m.settle < 4, `${tag}: still rotating or sliding 4 s after release (settle ${m.settle})`);
+      ok(Math.abs(m.dPsiAfterRelease) < (30 * Math.PI) / 180, `${tag}: turned ${deg(Math.abs(m.dPsiAfterRelease)).toFixed(0)} deg after the wheel was released`);
+    }
+  const worst = drive(25, steerThenRelease(1, 0.4, true), 7, 0.4);
+  note(`    25 m/s, full steer 0.4 s then release, throttle held: peak slip ${deg(worst.maxBeta).toFixed(1)} deg, settled after ${worst.settle.toFixed(2)} s, turned ${deg(Math.abs(worst.dPsiAfterRelease)).toFixed(0)} deg after release (before P2.1: spin to 77 deg)`);
+});
+test('P2.1 steering release with throttle lifted: no spin, rotation dies away', () => {
+  for (const u of SPEEDS)
+    for (const [steer, hold] of [[1, 0.3], [1, 0.6], [0.5, 1], [0.5, 2], [0.3, 2]] as const) {
+      const m = drive(u, steerThenRelease(steer, hold, false), 7, hold);
+      const tag = `u=${u} steer=${steer} hold=${hold}s`;
+      ok(deg(m.maxBeta) < 20, `${tag}: slip angle ${deg(m.maxBeta).toFixed(1)} deg is a spin`);
+      ok(m.settle >= 0 && m.settle < 4, `${tag}: still rotating or sliding 4 s after release (settle ${m.settle})`);
+      ok(Math.abs(m.dPsiAfterRelease) < (30 * Math.PI) / 180, `${tag}: turned ${deg(Math.abs(m.dPsiAfterRelease)).toFixed(0)} deg after release`);
+    }
+});
+test('P2.1 sustained full steering with full power is a slide, not a spin, and recovers on release', () => {
+  // Full lock plus full throttle is a deliberate input. It may slide, but only to a bounded angle, and releasing must recover.
+  for (const u of SPEEDS) {
+    const m = drive(u, steerThenRelease(1, 1.5, true), 8, 1.5);
+    ok(deg(m.maxBeta) < 60, `u=${u}: slide angle ${deg(m.maxBeta).toFixed(1)} deg reached spin territory`);
+    ok(m.settle >= 0 && m.settle < 4, `u=${u}: not recovered 4 s after releasing the wheel`);
+  }
+});
+test('P2.1 braking: straight braking stays straight, braking in a corner does not spin the car', () => {
+  for (const u of SPEEDS) {
+    const b = drive(u, () => inp(0, 0, 1), 1.5);
+    inBand(`straight braking at ${u} m/s: peak |r|`, b.maxR, 0, 1e-9);
+    for (const steer of [0.3, 0.5]) {
+      const c = drive(u, (t) => inp(t < 0.5 ? 0 : steer, 0, t < 0.5 ? 0 : 1), 2.5);
+      // measured while still moving at speed: slip angles are meaningless as the car stops
+      ok(deg(c.maxBeta) < 15, `u=${u} steer=${steer}: braking in a corner reached ${deg(c.maxBeta).toFixed(1)} deg of slip`);
+    }
+    const rel = drive(u, (t) => inp(t < 1.5 && t >= 0.5 ? 0.5 : 0, 0, t >= 0.5 ? 1 : 0), 3.5, 1.5);
+    ok(deg(rel.maxBeta) < 15, `u=${u}: releasing the wheel while braking produced ${deg(rel.maxBeta).toFixed(1)} deg of slip`);
+  }
+});
+test('P2.1 intentional drift by handbrake: the slide develops and countersteering recovers it', () => {
+  for (const u of [20, 25, 30]) {
+    const s = createState();
+    s.u = u;
+    s.throttleS = 0.6;
+    let peak = 0;
+    let slidingTime = 0;
+    for (let k = 0; k < 2.5 * 60; k++) {
+      const t = k * DT;
+      stepVehicle(s, inp(t < 0.5 ? 0 : 1, 0.6, 0, t >= 0.5 && t < 0.85), P, DT);
+      peak = Math.max(peak, Math.abs(s.beta));
+      if (Math.abs(Math.atan2(s.w - P.b * s.r, Math.max(s.u, 1))) > 1.5 * ALPHA_PK) slidingTime += DT;
+    }
+    ok(deg(peak) >= 25, `u=${u}: handbrake drift only reached ${deg(peak).toFixed(1)} deg`);
+    ok(slidingTime >= 0.5, `u=${u}: the rear axle slid for only ${slidingTime.toFixed(2)} s, so it was not a drift`);
+    let t = 0;
+    let rec = -1;
+    let peak2 = 0;
+    while (t < 4) {
+      const i = catcher(s);
+      stepVehicle(s, i, P, DT);
+      t += DT;
+      peak2 = Math.max(peak2, Math.abs(s.beta));
+      if (rec < 0 && Math.abs(s.beta) < (10 * Math.PI) / 180) rec = t;
+    }
+    ok(rec >= 0 && rec < 1.5, `u=${u}: countersteering did not bring the slide under 10 deg in 1.5 s (${rec})`);
+    ok(deg(peak2) < 75, `u=${u}: spin during recovery`);
+    ok(deg(Math.abs(s.beta)) < 5, `u=${u}: not straight again after recovery`);
+  }
+});
+test('P2.1 intentional drift by full steer and power (the only way to drift on touch controls)', () => {
+  for (const u of [15, 20, 25, 30]) {
+    const m = drive(u, (t, s) => (t < 2 ? inp(1, 1) : catcher(s)), 7, 2, P, 1);
+    ok(deg(m.maxBeta) >= 20, `u=${u}: held full steer and power never produced a drift (${deg(m.maxBeta).toFixed(1)} deg)`);
+    ok(deg(m.maxBeta) < 70, `u=${u}: drift became a spin (${deg(m.maxBeta).toFixed(1)} deg)`);
+    ok(m.settle >= 0 && m.settle < 3, `u=${u}: countersteering did not recover the drift (${m.settle})`);
+  }
+});
+test('P2.1 a drift that the driver abandons (wheel and pedals released) returns to stable motion', () => {
+  const s = createState();
+  s.u = 25;
+  s.throttleS = 0.6;
+  for (let k = 0; k < 2.2 * 60; k++) {
+    const t = k * DT;
+    stepVehicle(s, inp(t < 0.5 ? 0 : 1, 0.6, 0, t >= 0.5 && t < 0.85), P, DT);
+  }
+  ok(Math.abs(s.beta) > (20 * Math.PI) / 180, 'precondition: the car must be in a drift');
+  let peak = 0;
+  let settle = -1;
+  for (let k = 0; k < 6 * 60; k++) {
+    stepVehicle(s, inp(0, 0), P, DT);
+    peak = Math.max(peak, Math.abs(s.beta));
+    if (settle < 0 && Math.abs(s.r) < 0.1 && Math.abs(s.beta) < (3 * Math.PI) / 180) settle = k * DT;
+  }
+  ok(deg(peak) < 75, `abandoned drift spun (${deg(peak).toFixed(1)} deg)`);
+  ok(settle >= 0 && settle < 5, `abandoned drift did not settle (settle ${settle})`);
+});
+test('P2.1 repeated random input changes leave no growing state', () => {
+  for (const seed of [1, 2, 3]) {
+    const rnd = rng(seed);
+    const s = createState();
+    s.u = 20;
+    let hold = 0;
+    let cur = inp();
+    for (let k = 0; k < 60 * 60; k++) {
+      if (hold <= 0) {
+        cur = inp(rnd() * 2 - 1, rnd() < 0.7 ? 1 : 0, rnd() < 0.15 ? 1 : 0, rnd() < 0.05);
+        hold = Math.floor(rnd() * 40) + 1;
+      }
+      hold--;
+      stepVehicle(s, cur, P, DT);
+      ok(Number.isFinite(s.u + s.w + s.r + s.psi + s.steerS + s.throttleS + s.hbMult + s.delta + s.drift + s.beta), 'finite');
+      ok(Math.abs(s.r) < 4 && Math.abs(s.w) < 60 && s.drift >= 0 && s.drift <= 1, `state grew out of range (r ${s.r}, w ${s.w}, drift ${s.drift})`);
+    }
+    ok(s.faults === 0, 'the NaN guard must never have been needed');
+    for (let k = 0; k < 15 * 60; k++) stepVehicle(s, inp(0, 0), P, DT);
+    ok(Math.abs(s.r) < 0.02 && Math.abs(s.drift) < 1e-6, `after 15 s of no input the car must be calm (r ${s.r}, drift ${s.drift})`);
+  }
+});
+test('P2.1 stability assist: it reads intent from behaviour, and its pull is progressive and bounded', () => {
+  // Intent
+  const none = driftIntent(0, 0.5, 25, -4, -0.15, 1, P);
+  ok(none === 0, 'a released wheel is not drift intent');
+  ok(driftIntent(0, 0, 20, 0, 0, P.hbRearMult, P) === 1, 'handbrake is drift intent');
+  ok(driftIntent(-1, 0.4, 20, -4, -0.3, 1, P) >= 0.99, 'steering toward the rear slide (countersteer) is drift intent');
+  ok(driftIntent(1, 1, 25, 0, 0, 1, P) >= 0.99, 'full steering and full power at speed is drift intent');
+  ok(driftIntent(0.3, 0, 25, -1, 0, 1, P) < 0.2, 'light steering without power is not drift intent');
+  // Even with full intent, a deep slide gets the full assist back
+  ok(assistShare(1, 0.1, P) < 1e-9, 'a drift of moderate angle is left alone');
+  ok(assistShare(1, 1.3, P) > 0.999, 'a slide beyond the ceiling gets the full assist whatever the intent');
+  ok(assistShare(0, 0.5, P) === 1, 'with no intent the assist is full');
+  // Torque
+  const wantedDelta = Math.atan((2.6 * 0.2) / 25); // the wheel angle that asks for r = 0.2 at 25 m/s
+  ok(stabilityTorque(0.2, 25, wantedDelta, 1, P) === 0, 'no pull while the car turns as asked');
+  const t = stabilityTorque(0.9, 25, 0, 1, P);
+  ok(t < 0 && stabilityTorque(-0.9, 25, 0, 1, P) > 0, 'the pull opposes unwanted rotation in both directions');
+  ok(stabilityTorque(0.9, 25, 0, 0, P) === 0, 'no pull when the share is zero (deliberate drift)');
+  ok(stabilityTorque(0.9, 2, 0, 1, P) === 0, 'no pull at crawling speed, where slip angles mean nothing');
+  ok(Math.abs(stabilityTorque(0.6, 25, 0, 1, P)) < Math.abs(stabilityTorque(1.2, 25, 0, 1, P)), 'a bigger error gets a bigger pull (progressive)');
+  // One step never removes more than part of the excess, so there is no snapping and no overshoot
+  const r0 = 0.9;
+  const rLim = (P.stabAy * Math.min(P.muF, P.muR) * 9.81) / 25;
+  const excess = r0 - P.stabTol * rLim;
+  const dr = Math.abs(t) * DT;
+  ok(dr < excess * 0.6 && dr > 0, `one step removes ${dr.toFixed(4)} rad/s of a ${excess.toFixed(3)} excess: must be a fraction, not a reset`);
+});
+test('P2.1 steering curve: unchanged at full lock, gentler for small inputs at speed', () => {
+  ok(Math.abs(shapeSteer(1, 30, P) - 1) < 1e-12 && Math.abs(shapeSteer(-1, 30, P) + 1) < 1e-12, 'full lock is unchanged');
+  ok(shapeSteer(0.2, 30, P) < 0.2 && shapeSteer(0.2, 30, P) > 0, 'small inputs are reduced at speed');
+  ok(Math.abs(shapeSteer(0.2, 2, P) - 0.2) < 1e-12, 'no change when crawling');
+  ok(shapeSteer(0.3, 30, P) < shapeSteer(0.5, 30, P) && shapeSteer(-0.3, 30, P) > shapeSteer(-0.5, 30, P), 'monotonic and odd');
+});
+test('P2.1 reset clears the drift permission', () => {
+  const s = createState();
+  s.drift = 0.8;
+  resetState(s);
+  ok(s.drift === 0, 'reset must clear drift');
+  const c = createState();
+  s.drift = 0.4;
+  copyState(s, c);
+  ok(c.drift === 0.4, 'copyState must carry drift');
 });
 test('ARENA car stays inside the 200 m arena and bounces', () => {
   const s = createState();

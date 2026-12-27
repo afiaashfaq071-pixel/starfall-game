@@ -26,12 +26,13 @@ export interface VehicleState {
   throttleS: number; // smoothed throttle, 0..1
   hbMult: number; // rear grip multiplier from the handbrake
   delta: number; // actual front wheel angle, rad
+  drift: number; // 0..1, how strongly the driver is drifting on purpose (the stability assist stands back by this much)
   beta: number; // signed slip (drift) angle, rad
   faults: number; // count of non-finite recoveries; must stay 0
 }
 
 export function createState(): VehicleState {
-  return { x: 0, z: 0, psi: 0, u: 0, w: 0, r: 0, steerS: 0, throttleS: 0, hbMult: 1, delta: 0, beta: 0, faults: 0 };
+  return { x: 0, z: 0, psi: 0, u: 0, w: 0, r: 0, steerS: 0, throttleS: 0, hbMult: 1, delta: 0, drift: 0, beta: 0, faults: 0 };
 }
 
 export function resetState(s: VehicleState, x = 0, z = 0, psi = 0): void {
@@ -45,6 +46,7 @@ export function resetState(s: VehicleState, x = 0, z = 0, psi = 0): void {
   s.throttleS = 0;
   s.hbMult = 1;
   s.delta = 0;
+  s.drift = 0;
   s.beta = 0;
 }
 
@@ -59,6 +61,7 @@ export function copyState(from: VehicleState, to: VehicleState): void {
   to.throttleS = from.throttleS;
   to.hbMult = from.hbMult;
   to.delta = from.delta;
+  to.drift = from.drift;
   to.beta = from.beta;
   to.faults = from.faults;
 }
@@ -78,6 +81,16 @@ export function driveAccel(u: number, throttle: number, p: VehicleParams): numbe
 }
 
 /**
+ * Steering response curve. At speed a few degrees of wheel angle already use all the grip (1 g at 25 m/s needs about 2.6 degrees),
+ * so a linear map makes small inputs far too strong. The curve is linear at full lock (|s| = 1 is unchanged) and flatter for small
+ * inputs, more so as speed rises: shaped = sign(s) |s|^(1 + steerExpo * smoothstep(5, 25, |u|)).
+ */
+export function shapeSteer(steerS: number, u: number, p: VehicleParams): number {
+  const k = 1 + p.steerExpo * smoothstep(5, 25, Math.abs(u));
+  return sign(steerS) * Math.pow(Math.abs(steerS), k);
+}
+
+/**
  * Front wheel angle for the current steering and slide (base lock plus countersteer boost).
  * The slide is measured at the rear axle (w - b r), which is about zero in ordinary cornering
  * and large only when the rear is really sliding, so normal turns get no boost.
@@ -86,9 +99,10 @@ export function wheelAngle(steerS: number, u: number, w: number, r: number, p: V
   const base = lerp(p.lockLow, p.lockHigh, smoothstep(0, 1, Math.abs(u) / p.vRef));
   const vRear = w - p.b * r;
   const betaR = Math.atan2(vRear, Math.max(u, 1));
+  const shaped = shapeSteer(steerS, u, p);
   const c = u > 0 ? clamp(steerS * sign(vRear), 0, 1) * smoothstep(0, 1, u / 5) : 0;
   const lim = Math.min(base + p.csBoost * Math.min(Math.abs(betaR), p.csBetaCap) * c, Math.max(p.csMax, base));
-  return steerS * lim;
+  return shaped * lim;
 }
 
 /** Rear friction-circle factor. The radicand is in [1 - rhoMax^2, 1], so it cannot go negative. */
@@ -96,6 +110,51 @@ export function frictionCircle(axr: number, rearCapacity: number, p: VehiclePara
   const demand = Number.isFinite(axr) && axr > 0 ? axr : 0;
   const rho = Math.min((p.kd * demand) / Math.max(rearCapacity, p.cMin), p.rhoMax);
   return Math.sqrt(1 - rho * rho);
+}
+
+/**
+ * Is the driver drifting on purpose? Returns 0..1 from what the driver and the car are actually doing.
+ *  - handbrake pulled,
+ *  - steering toward the rear slide (countersteer: catching or holding a drift),
+ *  - full steering and power held at speed (a flick-and-power slide, the only way to drift on touch controls, which have no handbrake),
+ *  - the car is already sliding and the driver keeps feeding steering and power.
+ * A released wheel is none of these.
+ */
+export function driftIntent(steerS: number, throttleS: number, u: number, vRear: number, beta: number, hbMult: number, p: VehicleParams): number {
+  const absSteer = Math.abs(steerS);
+  const hb = clamp((1 - hbMult) / Math.max(1 - p.hbRearMult, 1e-6), 0, 1);
+  const counter = clamp(steerS * sign(vRear), 0, 1) * smoothstep(1, 3, Math.abs(vRear));
+  const commit = smoothstep(0.55, 0.85, absSteer) * smoothstep(0.4, 0.8, throttleS) * smoothstep(8, 14, u);
+  const sustained = smoothstep(0.1, 0.22, Math.abs(beta)) * smoothstep(0.5, 0.8, absSteer) * smoothstep(0.15, 0.4, throttleS);
+  return Math.max(hb, counter, commit, sustained);
+}
+
+/**
+ * Share of the stability assist that stays on (1 = full, 0 = off). The drift permission is remembered for a short time so a
+ * handbrake flick carries into the slide, but it drops quickly once the driver lets go of the wheel. Whatever the intent,
+ * the permission fades out between stabBetaLo and stabBetaHi of slip angle, so a deliberate drift can be deep but cannot become a full spin.
+ */
+export function assistShare(drift: number, beta: number, p: VehicleParams): number {
+  return 1 - drift * (1 - smoothstep(p.stabBetaLo, p.stabBetaHi, Math.abs(beta)));
+}
+
+/**
+ * Yaw acceleration (rad/s^2, signed) that pulls the yaw rate toward the yaw rate the driver is asking for.
+ * The wanted rate is the kinematic one for the front wheel angle, u tan(delta) / (a + b), limited to what the tyres can
+ * support, stabAy * min(muF, muR) * g / u. Nothing happens while the actual rate is within stabTol (a fraction of that limit)
+ * of the wanted one, then the pull grows in proportion to the excess, so it is progressive and never snaps r to zero.
+ * With the wheel released the wanted rate is zero, so a rotation that is no longer being steered is brought back smoothly.
+ */
+export function stabilityTorque(r: number, u: number, delta: number, share: number, p: VehicleParams): number {
+  if (u <= 0 || share <= 0) return 0;
+  const gate = smoothstep(p.stabVLo, p.stabVHi, u);
+  if (gate <= 0) return 0;
+  const rLim = (p.stabAy * Math.min(p.muF, p.muR) * GRAVITY) / u;
+  const rWant = clamp((u * Math.tan(delta)) / (p.a + p.b), -rLim, rLim);
+  const err = r - rWant;
+  const excess = Math.abs(err) - p.stabTol * rLim;
+  if (excess <= 0) return 0;
+  return -sign(err) * p.stabGain * excess * gate * share;
 }
 
 function substep(s: VehicleState, inp: VehicleInput, p: VehicleParams, h: number): void {
@@ -162,8 +221,10 @@ function substep(s: VehicleState, inp: VehicleInput, p: VehicleParams, h: number
   const alphaR = Math.atan2(vr, Math.max(Math.abs(u), 1));
 
   // Axle forces as accelerations per unit total mass.
-  const capF = p.muF * GRAVITY * p.wf;
-  const capR = p.muR * s.hbMult * GRAVITY * (1 - p.wf);
+  // Simplified longitudinal load transfer: accelerating loads the rear axle, braking loads the front.
+  const wfDyn = clamp(p.wf - (p.ltk * ax) / GRAVITY, p.wfMin, p.wfMax);
+  const capF = p.muF * GRAVITY * wfDyn;
+  const capR = p.muR * s.hbMult * GRAVITY * (1 - wfDyn);
   const axr = driveMag + (hb ? hbDecel : 0) + 0.3 * decel;
   const fc = frictionCircle(axr, capR, p);
   const ayF = -capF * tyreCurve(alphaF / p.alphaPk, p.slideFrac);
@@ -172,7 +233,12 @@ function substep(s: VehicleState, inp: VehicleInput, p: VehicleParams, h: number
   // Semi-implicit Euler: velocities first, then positions with the new velocities.
   s.u = u + (ax - ayF * sdl + w * r) * h;
   s.w = w + (ayF * cdl + ayR - u * r) * h;
-  s.r = r + ((p.a * ayF * cdl - p.b * ayR) / p.k2 - p.yawDamp * r) * h;
+  const betaNow = Math.atan2(w, Math.max(Math.abs(u), 1));
+  const intent = driftIntent(s.steerS, s.throttleS, u, vr, betaNow, s.hbMult, p);
+  const released = Math.abs(s.steerS) < 0.15 && intent < 0.3;
+  s.drift = approach(s.drift, intent, intent > s.drift ? p.stabRise : released ? p.stabFallFast : p.stabFallSlow, h);
+  const share = assistShare(s.drift, betaNow, p);
+  s.r = r + ((p.a * ayF * cdl - p.b * ayR) / p.k2 - p.yawDamp * r + stabilityTorque(r, u, delta, share, p)) * h;
 
   // Low-speed kinematic blend, because slip angles are meaningless near standstill.
   const k = 1 - smoothstep(p.blendLo, p.blendHi, Math.abs(s.u));
