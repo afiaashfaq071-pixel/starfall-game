@@ -3,11 +3,11 @@ import type { FeatureId, ScreenId } from './flow';
 import { computeMenuLayout, computeShowroomLayout, type ShowroomLayout } from './menu-layout';
 import type { StartupProgress } from '../app/startup';
 import type { LoadingMeter } from '../app/loading-meter';
-import { GARAGE_OPTIONS, MAX_LEVEL, UPGRADE_IDS, PAINTS, UPGRADE_LABEL, findPaint, isUpgrade, type Garage, type GarageOption } from '../game/garage';
+import { GARAGE_OPTIONS, MAX_LEVEL, PAINTS, UPGRADE_LABEL, findPaint, isUpgrade, type Garage, type GarageOption } from '../game/garage';
 import type { ControlLayout, FpsOption } from '../save/settings';
 import { FPS_OPTIONS } from '../save/settings';
 import { SelectScreens } from './select-screens';
-import { mapsForCategory, type ModeId } from '../game/modes';
+import { type ModeId } from '../game/modes';
 import { TIERS, TIER_NAMES, type TierName } from '../quality';
 
 export const FADE_MS = 260;
@@ -106,7 +106,6 @@ export class AppUI {
   private softText!: HTMLElement;
   private toast!: HTMLElement;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private featGarage!: HTMLElement;
   private qualityButtons = new Map<TierName, HTMLButtonElement>();
   private qualityNote!: HTMLElement;
   private readonly garageOpts = new Map<GarageOption, HTMLButtonElement>();
@@ -423,45 +422,20 @@ export class AppUI {
     const full = button({ label: 'Fullscreen', kind: 'secondary', iconOnly: true, icon: 'fullscreen', onClick: () => this.h.onFullscreen() });
     top.append(coins.root, gear, full);
 
-    // Featured panel: the one real, available game mode. Opens the Game Mode screen; it never loads a map by itself.
-    const feat = el('button', 'menu__feature');
-    feat.type = 'button';
-    feat.dataset.menu = 'featured';
-    feat.setAttribute('aria-label', 'Featured: Open World Driving. Open game modes');
-    const thumb = el('img', 'menu__feature-img');
-    thumb.src = '/assets/modes/driving.jpg';
-    thumb.alt = '';
-    thumb.decoding = 'async';
-    thumb.draggable = false;
-    thumb.width = 640;
-    thumb.height = 360;
-    const info = el('span', 'menu__feature-info');
-    this.featGarage = el('span', 'menu__feature-garage');
-    info.append(
-      el('span', 'menu__feature-kicker', 'Featured'),
-      el('span', 'menu__feature-title', 'Open World Driving'),
-      el('span', 'menu__feature-places', mapsForCategory('driving').map((m) => m.name).join(' · ')),
-      el('span', 'menu__feature-text', 'Free driving on open city maps. Pick a location on the next screen.'),
-      this.featGarage,
-    );
-    feat.append(thumb, info);
-    feat.addEventListener('click', () => this.h.onPlay());
-
-    // Bottom navigation: real destinations only.
-    const nav = el('nav', 'menu__nav');
-    nav.setAttribute('aria-label', 'Main menu');
-    const navBtn = (label: string, key: string, go: () => void): HTMLButtonElement => {
+    // Bottom controls: small Settings and Game modes on the left; a small Garage button beside the big PLAY on the right.
+    const smallBtn = (label: string, key: string, go: () => void): HTMLButtonElement => {
       const b = el('button', 'menu__nav-btn', label);
       b.type = 'button';
       b.dataset.nav = key;
       b.addEventListener('click', go);
       return b;
     };
-    nav.append(
-      navBtn('Garage', 'garage', () => this.h.onNavigate('garage')),
-      navBtn('Game modes', 'modes', () => this.h.onPlay()),
-      navBtn('Settings', 'settings', () => this.h.onNavigate('settings')),
-    );
+    const nav = el('nav', 'menu__nav');
+    nav.setAttribute('aria-label', 'Menu');
+    nav.append(smallBtn('Settings', 'settings', () => this.h.onNavigate('settings')), smallBtn('Game modes', 'modes', () => this.h.onPlay()));
+    const right = el('div', 'menu__right-actions');
+    const garageBtn = smallBtn('Garage', 'garage', () => this.h.onNavigate('garage'));
+    garageBtn.classList.add('menu__garage');
 
     // Honest placeholder note, and the development-only test drive (not built into production).
     const mid = el('div', 'menu__mid');
@@ -475,21 +449,10 @@ export class AppUI {
 
     this.toast = el('div', 'menu__toast');
     this.toast.setAttribute('role', 'status');
-    s.append(brand, top, feat, mid, nav, play, this.toast);
+    right.append(garageBtn, play);
+    s.append(brand, top, mid, nav, right, this.toast);
     this.attachMenuDrag(s);
     this.screens.set('menu', s);
-    this.refreshFeatured();
-  }
-
-  /** Real saved garage details for the featured panel. */
-  private refreshFeatured(): void {
-    const g = this.h.garage;
-    const paint = findPaint(g.paint)?.name ?? 'Standard';
-    const ups = UPGRADE_IDS.filter((id) => g.level(id) > 0).map((id) => `${UPGRADE_LABEL[id]} ${g.level(id)}`);
-    this.featGarage.replaceChildren(
-      el('span', 'menu__feature-gl', `Your car: ${paint} paint${ups.length ? ` · ${ups.join(', ')}` : ' · no upgrades yet'}`),
-      el('span', 'menu__feature-gn', 'Saved, but not yet connected to driving physics.'),
-    );
   }
 
   /** Drag on empty space turns the showroom car. Presses that start on a button, tile or chip are left alone. */
@@ -965,7 +928,6 @@ export class AppUI {
     if (to === 'menu' || to === 'garage') this.applyLayout();
     if (to === 'menu') {
       this.refreshCoins();
-      this.refreshFeatured();
     }
     if (to === 'settings') {
       this.refreshQuality();
@@ -1043,8 +1005,6 @@ export class AppUI {
     st.setProperty('--play-h', `${r.playH}px`);
     st.setProperty('--nav-h', `${r.navH}px`);
     st.setProperty('--banner-h', `${r.bannerH}px`);
-    st.setProperty('--feat-w', `${r.featW}px`);
-    this.root.dataset.compact = r.featCompact ? '1' : '0';
     this.root.dataset.wide = w >= 900 ? '1' : '0';
     st.setProperty('--garage-w', `${r.garageW}px`);
     st.setProperty('--garage-panel', `${r.garagePanelW}px`);

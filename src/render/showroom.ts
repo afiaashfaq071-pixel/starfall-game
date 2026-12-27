@@ -4,8 +4,6 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -13,6 +11,7 @@ import {
   PointLight,
   RepeatWrapping,
   SRGBColorSpace,
+  TextureLoader,
   TorusGeometry,
   type Material,
   type Texture,
@@ -30,7 +29,11 @@ import type { TierName } from '../quality';
  * z = +9.5. The caller rotates the whole room group so +z points away from the menu camera.
  * Everything created here is registered with `track` and released by MenuStage.dispose().
  */
-export const ROOM = { halfW: 8.5, zFront: -14, zBack: 9.5, ceiling: 3.1 } as const;
+export const ROOM = { halfW: 9, zFront: -14, zBack: 9.5, ceiling: 3.1 } as const;
+
+/** Centre of the brand installation along the back wall (room x), chosen so it sits behind the car as seen from the menu camera. */
+export const BRAND_X = 3.9;
+const LOGO_URL = '/assets/branding/gripline-banner.jpg';
 
 type Track = <T extends { dispose(): void }>(o: T) => T;
 
@@ -70,9 +73,12 @@ export interface ShowroomParts {
   top: PointLight | null;
   /** Ceiling, beams and light bars. Hidden while the camera is above the ceiling height (a player tilting the view up). */
   overhead: Group;
+  /** Call when the stage is disposed so a logo that is still loading is released instead of leaked. */
+  markDisposed(): void;
 }
 
 export function buildShowroom(tier: TierName, track: Track): ShowroomParts {
+  let dead = false;
   const group = new Group();
   const room = new Group(); // rotated by the caller to face the camera
   group.add(room);
@@ -143,38 +149,11 @@ export function buildShowroom(tier: TierName, track: Track): ShowroomParts {
   const barMat = basic(0xf1f5fb);
   for (const x of [-4.8, 0, 4.8]) add(overhead, 0.2, 0.05, roomLen - 0.6, x, ceiling - 0.03, roomMidZ, barMat);
 
-  // ---- side walls: dark panels, slim vertical slats (one instanced draw), thin light lines ----
-  const wallMat = lambert(0x24272c);
-  const slatMat = lambert(0x6c7178);
-  const slatGeo = boxGeo(0.12, ceiling - 0.4, 0.12);
-  const slats = track(new InstancedMesh(slatGeo, slatMat, 28));
-  const m4 = new Matrix4();
-  let si = 0;
-  for (const side of [-1, 1]) {
-    add(room, 0.3, ceiling, roomLen, side * (halfW + 0.15), ceiling / 2, roomMidZ, wallMat);
-    for (let z = zFront + 1; z < zBack - 0.5 && si < 28; z += 1.7) {
-      m4.makeTranslation(side * (halfW - 0.06), ceiling / 2, z);
-      slats.setMatrixAt(si++, m4);
-    }
-    add(room, 0.04, 0.05, roomLen, side * (halfW - 0.02), 0.5, roomMidZ, basic(side < 0 ? RED : 0x9aa4b2));
-  }
-  slats.count = si;
-  room.add(slats);
-
-  // ---- back wall: brand section in the middle, glass windows either side ----
-  const backMat = lambert(0x1b1d21);
-  const pierMat = lambert(0x2c2f35);
-  const bz = zBack + 0.15;
-  add(room, 7.6, ceiling, 0.3, 0, ceiling / 2, bz, backMat); // brand section
-  add(room, 1.1, ceiling, 0.3, -(halfW - 0.55), ceiling / 2, bz, pierMat);
-  add(room, 1.1, ceiling, 0.3, halfW - 0.55, ceiling / 2, bz, pierMat);
-  const winW = 3.6;
-  const winX = 5.6;
-  for (const s of [-1, 1]) {
-    add(room, winW, 0.35, 0.3, s * winX, 0.175, bz, pierMat); // sill
-    add(room, winW, 0.4, 0.3, s * winX, ceiling - 0.2, bz, pierMat); // lintel
-  }
-  // exterior seen through the glass: pale overcast daylight gradient with a few far silhouettes (unlit)
+  // ---- walls: four closed walls. Back and right walls (the two the camera sees) and the left wall have glass bays; the front wall is solid ----
+  const wallMat = lambert(0x2a2d33);
+  const pierMat = lambert(0x3a3e45);
+  const frameMat = lambert(0x0f1013);
+  const glassMat = track(new MeshBasicMaterial({ color: 0xdde6ee, transparent: true, opacity: 0.1, depthWrite: false, side: DoubleSide }));
   const skyTex = canvasTex(track, 8, 128, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 128);
     grad.addColorStop(0, '#9aa3ad');
@@ -183,73 +162,99 @@ export function buildShowroom(tier: TierName, track: Track): ShowroomParts {
     g.fillStyle = grad;
     g.fillRect(0, 0, 8, 128);
   });
-  const sky = new Mesh(track(new PlaneGeometry(2 * halfW, ceiling + 1)), track(new MeshBasicMaterial(skyTex ? { map: skyTex } : { color: 0xc9ced4 })));
-  sky.rotation.y = Math.PI;
-  sky.position.set(0, ceiling / 2, zBack + 4);
-  room.add(sky);
+  const skyMat = track(new MeshBasicMaterial(skyTex ? { map: skyTex } : { color: 0xc9ced4 }));
   const farMat = basic(0x8d949c);
-  for (const [x, w, h] of [
-    [-7, 2.2, 1.6],
-    [-4.6, 1.5, 2.3],
-    [4.4, 1.8, 1.9],
-    [6.8, 2.4, 1.3],
-  ] as const)
-    add(room, w, h, 0.2, x, h / 2, zBack + 3.7, farMat);
-  const glassMat = track(new MeshBasicMaterial({ color: 0xdde6ee, transparent: true, opacity: 0.1, depthWrite: false, side: DoubleSide }));
-  const glassGeo = track(new PlaneGeometry(winW, ceiling - 0.75));
-  const frameMat = lambert(0x0f1013);
-  for (const s of [-1, 1]) {
-    const glass = new Mesh(glassGeo, glassMat);
-    glass.position.set(s * winX, 0.35 + (ceiling - 0.75) / 2, zBack);
-    room.add(glass);
-    for (const dx of [-winW / 2 + 0.03, -winW / 6, winW / 6, winW / 2 - 0.03]) add(room, 0.07, ceiling - 0.75, 0.1, s * winX + dx, 0.35 + (ceiling - 0.75) / 2, zBack - 0.05, frameMat);
-    add(room, winW, 0.07, 0.1, s * winX, 1.7, zBack - 0.05, frameMat); // transom
-  }
+  const sillH = 0.35;
+  const topH = 0.4;
+  const openH = ceiling - sillH - topH;
 
-  // ---- brand installation: GRIP in silver, LINE in red, layered for depth, on a dark backing with a lit frame ----
-  const brandW = 4.8;
-  const brandH = 1.2;
-  const brandTex = canvasTex(track, 2048, 512, (g) => {
-    g.textBaseline = 'middle';
-    g.font = 'italic 900 330px "Arial Black", Impact, "Segoe UI", Arial, sans-serif';
-    const wg = g.measureText('GRIP').width;
-    const wl = g.measureText('LINE').width;
-    const x0 = (2048 - (wg + wl + 14)) / 2;
-    const sg = g.createLinearGradient(0, 100, 0, 410);
-    sg.addColorStop(0, '#ffffff');
-    sg.addColorStop(0.5, '#cfd3d8');
-    sg.addColorStop(1, '#868c94');
-    g.textAlign = 'left';
-    g.fillStyle = sg;
-    g.fillText('GRIP', x0, 262);
-    g.fillStyle = '#d4161c';
-    g.fillText('LINE', x0 + wg + 14, 262);
-  });
-  const brandZ = zBack - 0.02;
-  add(room, brandW + 0.6, brandH + 0.6, 0.12, 0, 1.9, brandZ + 0.05, lambert(0x0a0b0d)); // dark backing
-  const frameLit = basic(0xdbe3ee);
-  add(room, brandW + 0.6, 0.04, 0.05, 0, 1.9 + (brandH + 0.6) / 2, brandZ - 0.02, frameLit);
-  add(room, brandW + 0.6, 0.04, 0.05, 0, 1.9 - (brandH + 0.6) / 2, brandZ - 0.02, basic(RED));
-  if (brandTex) {
-    const planeGeo = track(new PlaneGeometry(brandW, brandW / 4));
-    // Front layer is the lit lettering; darker copies sit just behind it so the letters read as raised, not painted.
-    const layers: Array<[number, number]> = [
-      [0x16171a, -0.028],
-      [0x24262a, -0.042],
-      [0x383b40, -0.056],
-      [0xffffff, -0.07],
-    ];
-    for (const [color, off] of layers) {
-      const m = track(new MeshBasicMaterial({ map: brandTex, color, alphaTest: 0.5, side: DoubleSide }));
-      const p = new Mesh(planeGeo, m);
-      p.rotation.y = Math.PI;
-      p.position.set(0, 1.9, brandZ + off);
-      room.add(p);
+  /**
+   * One wall in its own frame: x along the wall, y up, +z pointing OUT of the room. `openings` are [x0, x1] spans with a glass bay;
+   * everything between them is solid. Adds the daylight exterior behind the glass.
+   */
+  const buildWall = (len: number, openings: Array<[number, number]>, pos: [number, number, number], yaw: number): Group => {
+    const w = new Group();
+    w.position.set(...pos);
+    w.rotation.y = yaw;
+    const half = len / 2;
+    let cursor = -half;
+    const solid = (x0: number, x1: number, mat: Material): void => {
+      if (x1 - x0 > 0.01) add(w, x1 - x0, ceiling, 0.3, (x0 + x1) / 2, ceiling / 2, 0.15, mat);
+    };
+    openings.forEach(([x0, x1], i) => {
+      solid(cursor, x0, i % 2 === 0 ? wallMat : pierMat);
+      cursor = x1;
+      const cx = (x0 + x1) / 2;
+      const bw = x1 - x0;
+      add(w, bw, sillH, 0.3, cx, sillH / 2, 0.15, pierMat);
+      add(w, bw, topH, 0.3, cx, ceiling - topH / 2, 0.15, pierMat);
+      const glass = new Mesh(track(new PlaneGeometry(bw, openH)), glassMat);
+      glass.position.set(cx, sillH + openH / 2, 0.15);
+      w.add(glass);
+      for (const f of [-1 / 3, 1 / 3]) add(w, 0.06, openH, 0.08, cx + f * bw, sillH + openH / 2, 0.05, frameMat);
+      add(w, 0.08, openH, 0.1, x0 + 0.04, sillH + openH / 2, 0.05, frameMat);
+      add(w, 0.08, openH, 0.1, x1 - 0.04, sillH + openH / 2, 0.05, frameMat);
+    });
+    solid(cursor, half, wallMat);
+    if (openings.length) {
+      const sky = new Mesh(track(new PlaneGeometry(len, ceiling + 1)), skyMat);
+      sky.position.set(0, ceiling / 2, 4.5);
+      w.add(sky); // plane faces +z by default; seen from inside through the glass it is single-sided, so flip it
+      sky.rotation.y = Math.PI;
+      for (const [x, ww, hh] of [
+        [-0.32, 2.4, 1.7],
+        [-0.12, 1.6, 2.5],
+        [0.18, 2.0, 1.9],
+        [0.36, 2.6, 1.3],
+      ] as const)
+        add(w, ww, hh, 0.2, x * len, hh / 2, 4.2, farMat);
     }
-  }
+    room.add(w);
+    return w;
+  };
+  const midZ = roomMidZ;
+  buildWall(2 * halfW, [[-8.2, -4.4], [-3.6, 0.2]], [0, 0, zBack], 0); // back wall: two glass bays, solid brand section at the right
+  buildWall(roomLen, [[-10.8, -7.2], [-6.4, -2.8], [-2.0, 1.6]], [halfW, 0, midZ], Math.PI / 2); // right wall
+  buildWall(roomLen, [[-10.8, -7.2], [-6.4, -2.8], [-2.0, 1.6]], [-halfW, 0, midZ], -Math.PI / 2); // left wall
+  buildWall(2 * halfW, [], [0, 0, zFront], Math.PI); // front wall (behind the camera)
+  // slim light lines along the base of the side walls, one red and one cool white
+  add(room, 0.04, 0.05, roomLen, halfW - 0.02, 0.18, midZ, basic(RED));
+  add(room, 0.04, 0.05, roomLen, -(halfW - 0.02), 0.18, midZ, basic(0x9aa4b2));
+
+  // ---- brand installation on the solid part of the back wall: the official GRIPLINE logo on a dark backing with a lit frame ----
+  const brandX = BRAND_X;
+  const brandW = 4.2;
+  const brandH = (brandW * 940) / 1672;
+  const brandY = 1.75;
+  const brandZ = zBack - 0.02;
+  add(room, brandW + 0.5, brandH + 0.5, 0.12, brandX, brandY, brandZ + 0.05, lambert(0x050506)); // backing
+  add(room, brandW + 0.5, 0.04, 0.05, brandX, brandY + (brandH + 0.5) / 2, brandZ - 0.02, basic(0xdbe3ee));
+  add(room, brandW + 0.5, 0.04, 0.05, brandX, brandY - (brandH + 0.5) / 2, brandZ - 0.02, basic(RED));
+  const logoMat = track(new MeshBasicMaterial({ color: 0x050506, side: DoubleSide }));
+  const logo = new Mesh(track(new PlaneGeometry(brandW, brandH)), logoMat);
+  logo.rotation.y = Math.PI;
+  logo.position.set(brandX, brandY, brandZ - 0.03);
+  room.add(logo);
+  new TextureLoader().load(
+    LOGO_URL,
+    (tex: Texture) => {
+      if (dead) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = SRGBColorSpace;
+      track(tex);
+      logoMat.map = tex;
+      logoMat.color.set(0xffffff);
+      logoMat.needsUpdate = true;
+    },
+    undefined,
+    () => undefined, // if the file cannot load, the dark backing stays (no broken image)
+  );
   // pillars and a low silver rail along the base of the brand wall
-  for (const s of [-1, 1]) add(room, 0.28, ceiling, 0.4, s * 3.95, ceiling / 2, zBack - 0.1, lambert(0x32353b));
-  add(room, 7.4, 0.06, 0.06, 0, 0.55, zBack - 0.25, lambert(SILVER));
+  for (const x of [brandX - brandW / 2 - 0.6, brandX + brandW / 2 + 0.6]) add(room, 0.28, ceiling, 0.4, x, ceiling / 2, zBack - 0.1, lambert(0x32353b));
+  add(room, brandW + 1.2, 0.06, 0.06, brandX, 0.5, zBack - 0.25, lambert(SILVER));
+  void midZ;
 
   // ---- display platform: dark top, silver rim, red edge, soft light pool ----
   const platTop = lambert(0x0f1012);
@@ -306,7 +311,7 @@ export function buildShowroom(tier: TierName, track: Track): ShowroomParts {
       group.add(top);
     }
   }
-  return { group, rim: redLight, fill, top, overhead };
+  return { group, rim: redLight, fill, top, overhead, markDisposed: () => { dead = true; } };
 }
 
 /** The room group is the first child of the returned group; MenuStage rotates it to face the camera. */

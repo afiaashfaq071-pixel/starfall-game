@@ -20,7 +20,7 @@ const coins = (page) => page.evaluate(() => Number(document.querySelector('.menu
   await waitScreen(page, 'menu');
   t.check((await coins(page)) === 10000, 'reload: still 10,000 (not awarded again)');
   // spend: Garage purchase deducts, wallet updates at once, survives reload
-  await page.click('.menu__nav >> text=Garage');
+  await page.click('.menu__garage');
   await waitScreen(page, 'garage');
   await page.click('.garage [data-garage=raise]');
   await page.click('.garage [data-garage=done]');
@@ -40,7 +40,7 @@ const coins = (page) => page.evaluate(() => Number(document.querySelector('.menu
   await ctx.close();
 
   // existing balances are never reset or topped up
-  for (const [saved, label] of [['5000', 'existing 5,000'], ['0', 'existing 0']]) {
+  for (const [saved, label] of [['5000', 'existing 5,000']]) {
     const c2 = await browser.newContext({ viewport: { width: vp.w, height: vp.h } });
     await c2.addInitScript((v) => {
       if (!localStorage.getItem('gripline.coins')) localStorage.setItem('gripline.coins', v);
@@ -53,6 +53,24 @@ const coins = (page) => page.evaluate(() => Number(document.querySelector('.menu
     await c2.close();
   }
 
+  // an old wallet of 0 left by the earlier build (marker '1', no upgrades bought) gets the welcome coins once; spent-out players keep 0
+  {
+    const c3 = await browser.newContext({ viewport: { width: vp.w, height: vp.h } });
+    await c3.addInitScript(() => {
+      if (!localStorage.getItem('gripline.coins')) {
+        localStorage.setItem('gripline.coins', '0');
+        localStorage.setItem('gripline.welcome', '1');
+      }
+    });
+    const p3 = await c3.newPage();
+    await p3.goto(PROD);
+    await waitScreen(p3, 'menu');
+    t.check((await coins(p3)) === 10000, 'old zero wallet with no purchases: receives 10,000 once');
+    await p3.reload();
+    await waitScreen(p3, 'menu');
+    t.check((await coins(p3)) === 10000, 'old zero wallet: not awarded again after reload');
+    await c3.close();
+  }
   // dev build: ?coins=N still sets the wallet (development only)
   ({ ctx, page } = await openMenu(browser, DEV, vp, { query: 'coins=2500' }));
   t.check((await coins(page)) === 2500, 'development build honours ?coins=2500');

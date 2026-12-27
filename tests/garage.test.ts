@@ -137,7 +137,7 @@ test('new player: first entry gives exactly 10,000 coins, saved in gripline.coin
   const s = mem();
   const g = new Garage(s);
   ok(STARTING_COINS === 10000 && g.coins === 10000, `coins ${g.coins}`);
-  ok(s.data[COINS_KEY] === '10000' && s.data[WELCOME_KEY] === '1', 'wallet and marker saved');
+  ok(s.data[COINS_KEY] === '10000' && s.data[WELCOME_KEY] === 'granted', 'wallet and marker saved');
 });
 
 test('reload / repeated start-up never awards the welcome balance again', () => {
@@ -154,11 +154,16 @@ test('existing balance of 5,000 stays 5,000', () => {
   ok(g.coins === 5000, `${g.coins}`);
 });
 
-test('existing balance of zero stays zero (zero is not a missing wallet)', () => {
-  const s = mem({ [COINS_KEY]: '0' });
+test('an old wallet of 0 with no upgrade ever bought gets the welcome balance once (they never owned coins)', () => {
+  const s = mem({ [COINS_KEY]: '0', [WELCOME_KEY]: '1' }); // exactly what the earlier build left behind
   const g = new Garage(s);
-  ok(g.coins === 0 && new Garage(s).coins === 0, 'zero kept, also after reload');
-  ok(s.data[WELCOME_KEY] === '1', 'marker set so it can never be awarded later');
+  ok(g.coins === 10000 && s.data[COINS_KEY] === '10000' && s.data[WELCOME_KEY] === 'granted', `coins ${g.coins}`);
+  ok(new Garage(s).coins === 10000, 'not awarded twice');
+});
+
+test('a wallet of 0 after real spending (upgrades bought) stays 0', () => {
+  const s = mem({ [COINS_KEY]: '0', [GARAGE_KEY]: JSON.stringify({ levels: { speed: 3 }, paint: 'red' }) });
+  ok(new Garage(s).coins === 0 && new Garage(s).coins === 0, 'spent coins are not refunded');
 });
 
 test('a player who spent coins keeps the remainder after reload', () => {
@@ -171,18 +176,18 @@ test('a player who spent coins keeps the remainder after reload', () => {
   ok(new Garage(s).coins === 10000 - spent, `remaining ${10000 - spent} kept, no new welcome balance`);
 });
 
-test('damaged saved wallet is handled safely without awarding coins', () => {
+test('damaged saved wallet is repaired safely and awarded at most once', () => {
   const s = mem({ [COINS_KEY]: 'garbage' });
   const g = new Garage(s);
-  ok(g.coins === 0 && s.data[COINS_KEY] === '0' && s.data[WELCOME_KEY] === '1', 'repaired to 0');
-  ok(new Garage(s).coins === 0, 'stays 0 on the next start');
-  const neg = new Garage(mem({ [COINS_KEY]: '-50' }));
-  ok(neg.coins === 0, 'negative is 0');
+  ok(g.coins === 10000 && s.data[COINS_KEY] === '10000', 'no usable wallet: welcome balance once');
+  ok(new Garage(s).coins === 10000, 'stays 10,000 on the next start');
+  ok(new Garage(mem({ [COINS_KEY]: '-50', [GARAGE_KEY]: JSON.stringify({ levels: { speed: 1 } }) })).coins === 0, 'negative with upgrades: 0, no award');
 });
 
-test('marker present but wallet missing: no second award', () => {
-  const s = mem({ [WELCOME_KEY]: '1' });
-  ok(new Garage(s).coins === 0, 'no award when the marker says it was already given');
+test('after the welcome balance was granted it is never given again, even at 0', () => {
+  const s = mem({ [WELCOME_KEY]: 'granted', [COINS_KEY]: '0' });
+  ok(new Garage(s).coins === 0, 'granted marker blocks any second award');
+  ok(new Garage(mem({ [WELCOME_KEY]: 'granted' })).coins === 0, 'also with the wallet key missing');
 });
 
 test('storage failures: write failure still gives a session balance; read failure never loops', () => {

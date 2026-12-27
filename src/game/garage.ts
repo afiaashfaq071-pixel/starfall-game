@@ -53,6 +53,7 @@ export const GARAGE_KEY = 'gripline.garage';
 /** One-time welcome balance for a brand-new player, and the marker that records it was given. */
 export const STARTING_COINS = 10000;
 export const WELCOME_KEY = 'gripline.welcome';
+export const WELCOME_GRANTED = 'granted';
 
 interface Saved {
   levels: Levels;
@@ -80,37 +81,40 @@ function loadSaved(storage: StorageLike | null): Saved {
 
 /**
  * Wallet start-up with a one-time welcome balance.
- * - A saved wallet (any value, including 0 or a damaged one) means an existing player: it is kept, never topped up.
- * - Only a player with NO saved wallet and NO welcome marker is new: they get STARTING_COINS once.
+ * - Marker 'granted': the welcome balance was given before: never again, whatever the balance is now.
+ * - A wallet with coins in it is an existing player's wallet: it is kept as it is, never topped up.
+ * - No wallet, a damaged one, or a balance of 0 with NO upgrade ever bought: this player never owned any coins (there is no way to
+ *   earn them yet, and 0 was only the old default), so they get STARTING_COINS once.
+ * - A balance of 0 with upgrades bought means the coins were really spent: it stays 0.
  * - The wallet is written before the marker, so a failure in between can never lead to a second award.
- * - Without usable storage the balance exists for this session only (nothing can be saved or repeated).
+ * - Without usable storage the balance exists for this session only.
  */
 export function initWallet(storage: StorageLike | null): number {
   if (!storage) return STARTING_COINS;
   let raw: string | null;
-  let marked: boolean;
+  let marker: string | null;
+  let hasUpgrades: boolean;
   try {
     raw = storage.getItem(COINS_KEY);
-    marked = storage.getItem(WELCOME_KEY) !== null;
+    marker = storage.getItem(WELCOME_KEY);
+    hasUpgrades = UPGRADE_IDS.some((id) => loadSaved(storage).levels[id] > 0);
   } catch {
     return STARTING_COINS; // storage unreadable: session-only balance, nothing is persisted
   }
-  if (raw !== null || marked) {
-    const n = raw === null ? 0 : readInt(Number(raw));
+  const n = raw === null ? 0 : readInt(Number(raw));
+  const put = (coins: number, mark: string): void => {
     try {
-      if (raw === null || String(n) !== raw) storage.setItem(COINS_KEY, String(n)); // repair a damaged or missing value without awarding anything
-      if (!marked) storage.setItem(WELCOME_KEY, '1');
+      if (String(coins) !== raw) storage.setItem(COINS_KEY, String(coins));
+      storage.setItem(WELCOME_KEY, mark);
     } catch {
       /* ignore */
     }
+  };
+  if (marker === WELCOME_GRANTED || n > 0 || hasUpgrades) {
+    put(n, marker === WELCOME_GRANTED ? WELCOME_GRANTED : '1'); // keep (and repair a damaged value) without awarding anything
     return n;
   }
-  try {
-    storage.setItem(COINS_KEY, String(STARTING_COINS));
-    storage.setItem(WELCOME_KEY, '1');
-  } catch {
-    /* the balance still works for this session */
-  }
+  put(STARTING_COINS, WELCOME_GRANTED);
   return STARTING_COINS;
 }
 
@@ -138,7 +142,7 @@ export class Garage {
     this.coinsV = readInt(n);
     this.writeCoins();
     try {
-      this.storage?.setItem(WELCOME_KEY, '1'); // a wallet that was set by hand never receives the welcome balance later
+      this.storage?.setItem(WELCOME_KEY, WELCOME_GRANTED); // a wallet that was set by hand never receives the welcome balance later
     } catch {
       /* ignore */
     }

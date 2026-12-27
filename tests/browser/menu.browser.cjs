@@ -12,8 +12,8 @@ const t = reporter('menu.browser');
 async function layoutChecks(browser, url, vp, tag) {
   const { ctx, page } = await openMenu(browser, url, vp);
   const label = `${vp.w}x${vp.h} ${tag}`;
-  for (const s of ['.menu__banner', '.menu__top', '.menu__feature', '.menu__nav', '.menu__play']) t.check(await page.isVisible(s), `[${label}] visible ${s}`);
-  t.check((await page.locator('.profile, .menu__right, .menu__left, .menu__actions, .ui-tile').count()) === 0, `[${label}] fake profile and dead-end tiles removed`);
+  for (const s of ['.menu__banner', '.menu__top', '.menu__nav', '.menu__garage', '.menu__play']) t.check(await page.isVisible(s), `[${label}] visible ${s}`);
+  t.check((await page.locator('.profile, .menu__right, .menu__left, .menu__actions, .ui-tile, .menu__feature').count()) === 0, `[${label}] fake profile, dead-end tiles and featured panel removed`);
   const bannerSrc = await page.getAttribute('.menu__banner', 'src');
   t.check(/gripline-banner\.jpg$/.test(bannerSrc), `[${label}] banner artwork used (${bannerSrc})`);
   const ban = await rect(page, '.menu__banner');
@@ -23,13 +23,13 @@ async function layoutChecks(browser, url, vp, tag) {
   t.check(Math.abs(play.w - want[0]) <= 6 && Math.abs(play.h - want[1]) <= 2, `[${label}] PLAY ${Math.round(play.w)}x${Math.round(play.h)} (target ${want.join('x')})`);
   t.check(play.r <= vp.w && play.b <= vp.h && play.r > vp.w * 0.9, `[${label}] PLAY bottom-right and inside the viewport`);
   const boxes = {};
-  for (const s of ['.menu__banner', '.menu__top', '.menu__feature', '.menu__nav', '.menu__play']) boxes[s] = await rect(page, s);
+  for (const s of ['.menu__banner', '.menu__top', '.menu__nav', '.menu__garage', '.menu__play']) boxes[s] = await rect(page, s);
   const names = Object.keys(boxes);
   let clash = '';
   for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) if (overlap(boxes[names[i]], boxes[names[j]])) clash += `${names[i]}~${names[j]} `;
-  t.check(!clash, `[${label}] no overlap between banner, top bar, featured panel, navigation, PLAY ${clash}`);
+  t.check(!clash, `[${label}] no overlap between banner, top bar, bottom buttons, PLAY ${clash}`);
   t.check(Object.values(boxes).every((b) => b.l >= 0 && b.t >= 0 && b.r <= vp.w && b.b <= vp.h), `[${label}] nothing clipped by the viewport`);
-  const small = await page.evaluate(() => [...document.querySelectorAll('.menu__nav-btn, .menu__play, .menu__top .ui-btn, .menu__top .ui-chip, .menu__feature')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).length);
+  const small = await page.evaluate(() => [...document.querySelectorAll('.menu__nav-btn, .menu__play, .menu__top .ui-btn, .menu__top .ui-chip')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).length);
   t.check(small === 0, `[${label}] touch targets at least 44 px`);
   const noteVisible = await page.evaluate(() => { const n = document.querySelector('.menu__note'); return n && getComputedStyle(n).display !== 'none'; });
   const carBox = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
@@ -58,18 +58,16 @@ async function layoutChecks(browser, url, vp, tag) {
   };
   await go('.menu__play', 'modes', '.sel--modes .screen-head >> text=Back');
   t.check(true, 'PLAY opens Game Mode (no map loaded directly)');
-  await go('.menu__feature', 'modes', '.sel--modes .screen-head >> text=Back');
-  t.check(true, 'featured panel opens Game Mode');
   await go('.menu__nav >> text=Game modes', 'modes', '.sel--modes .screen-head >> text=Back');
-  await go('.menu__nav >> text=Garage', 'garage', '.garage .screen-head >> text=Back');
+  await go('.menu__garage', 'garage', '.garage .screen-head >> text=Back');
   await go('.menu__nav >> text=Settings', 'settings', '.settings .screen-head >> text=Back');
   await go('.menu__gear', 'settings', '.settings .screen-head >> text=Back');
   t.check(true, 'bottom navigation, top Settings button: all open and return');
 
   const s0 = await page.evaluate(() => window.griplineUi.menuState());
-  for (const sel of ['.menu__feature', '.menu__nav-btn >> nth=2', '.menu__play']) {
+  for (const sel of ['.menu__nav-btn >> nth=0', '.menu__garage', '.menu__play']) {
     // press and release on UI without leaving: the car must not start dragging
-    const r = await rect(page, sel.split(' >> ')[0] === '.menu__nav-btn' ? '.menu__nav-btn:nth-child(3)' : sel);
+    const r = await rect(page, sel === '.menu__nav-btn >> nth=0' ? '.menu__nav .menu__nav-btn:nth-child(1)' : sel);
     await page.mouse.move(r.l + r.w / 2, r.t + r.h / 2);
     await page.mouse.down();
     const d = await page.evaluate(() => window.griplineUi.menuState().dragging);
@@ -111,7 +109,7 @@ async function layoutChecks(browser, url, vp, tag) {
   await waitScreen(page, 'menu');
   await page.waitForTimeout(600);
   t.check((await drawsDuring(page, 1500))> 0, 'drawing resumes after returning to the menu');
-  await page.click('.menu__nav >> text=Garage');
+  await page.click('.menu__garage');
   await waitScreen(page, 'garage');
   await page.waitForTimeout(800);
   t.check((await drawsDuring(page, 1500))> 0, 'Garage still renders its car');

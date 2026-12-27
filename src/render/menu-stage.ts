@@ -21,7 +21,8 @@ export const MENU_ENV: { sky: SkyFogConfig; lighting: LightingConfig } = {
 export const MENU_CAMERA = { x: 7.9, y: 2.6, z: -9.4, lookY: 0.55, fov: 34 } as const;
 
 /** Rotation that makes the room's +z axis point from the menu camera towards the car, so the back wall faces the camera. */
-const ROOM_YAW = Math.atan2(-MENU_CAMERA.x, -MENU_CAMERA.z);
+/** Turned a little so the camera sees the back wall and the right wall meeting in a corner, as a real room, not one flat wall. */
+const ROOM_YAW = Math.atan2(-MENU_CAMERA.x, -MENU_CAMERA.z) - 0.42;
 
 export class MenuStage {
   private readonly group = new Group();
@@ -29,6 +30,7 @@ export class MenuStage {
   private readonly lights: PointLight[];
   private readonly accent: PointLight | null;
   private readonly overhead: Group;
+  private readonly markDisposed: () => void;
 
   constructor(
     private readonly scene: Scene,
@@ -42,6 +44,7 @@ export class MenuStage {
     roomOf(parts).rotation.y = ROOM_YAW;
     this.accent = parts.rim;
     this.overhead = parts.overhead;
+    this.markDisposed = parts.markDisposed;
     this.lights = [parts.rim, parts.fill, parts.top].filter((l): l is PointLight => l !== null);
     this.group.add(parts.group);
     this.group.position.y = -0.16; // the car's wheels (y=0 origin) rest on the platform top
@@ -63,6 +66,7 @@ export class MenuStage {
   }
 
   dispose(): void {
+    this.markDisposed();
     this.scene.remove(this.group);
     for (const l of this.lights) l.dispose();
     for (const d of this.disposables) d.dispose();

@@ -37,7 +37,7 @@ DEV_URL=http://localhost:5173/ PROD_URL=http://localhost:4173/ node tests/browse
 DEV_URL=http://localhost:5173/ PROD_URL=http://localhost:4173/ node tests/browser/wallet.browser.cjs
 ```
 
-They cover the premium main menu at 1280x720, 915x412 and 640x360 (layout, no overlap or clipping, navigation, PLAY, car drag),
+They cover the main menu at 1280x720, 915x412 and 640x360 (layout, no overlap or clipping, navigation, PLAY, car drag),
 render suspension while the menu is covered (draw-call counts), the Garage, the dev-only Test Drive button, and the new-player wallet.
 Note: `npm i -D playwright` changes `package.json`; do not commit that unless you want Playwright as a project dependency.
 
@@ -45,7 +45,7 @@ Note: `npm i -D playwright` changes `package.json`; do not commit that unless yo
 
 Done: loading and splash flow, GRIPLINE branding, premium main menu, Game Mode and location selection, nine city entries,
 Garage (paint plus four upgrade lines with ten levels each, saved locally), Settings (graphics quality, FPS, controls), pause menu,
-touch controls, a 10,000-coin welcome balance for new players, and a test arena for driving.
+touch controls, a 10,000-coin welcome balance for new players (also for an old wallet of 0 where no upgrade was ever bought), and a test arena for driving.
 
 Phase 1 is **not complete as a game**. Explicitly not done:
 

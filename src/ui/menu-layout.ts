@@ -62,10 +62,7 @@ export interface ShowroomLayout {
   bannerH: number;
   playH: number;
   navH: number;
-  /** Featured panel width on the right, and whether it shows only its compact form (short phones). */
-  featW: number;
-  featCompact: boolean;
-  /** Sideways shift of the 3D view in the main menu (negative = car moves left of centre, clear of the right panel). */
+  /** Sideways shift of the 3D view in the main menu (0: the car is centred). */
   menuShift: number;
 }
 
@@ -87,8 +84,6 @@ export function computeShowroomLayout(w: number, h: number): ShowroomLayout {
   const playH = Math.round(clamp(56 + (height - 360) * (12 / 360), 56, 68));
   const playW = Math.round(clamp(176 + (width - 640) * 0.1, 176, 240));
   const navH = height >= 600 ? 48 : MIN_TARGET;
-  const featCompact = height < 400;
-  const featW = Math.round(clamp(width * 0.235, featCompact ? 196 : 224, 320));
-  const menuShift = -Math.round((featW + base.pad) * 0.42);
-  return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift, bannerH, playH, navH, featW, featCompact, menuShift };
+  const menuShift = 0; // no side panel any more: the car stays centred
+  return { bar, tile, tileGap, playW, garageW, rightColumnH, garagePanelW, garageShift, bannerH, playH, navH, menuShift };
 }

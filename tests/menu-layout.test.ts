@@ -78,13 +78,12 @@ test('premium menu: bottom navigation and PLAY fit side by side, PLAY keeps its 
   ok(Math.abs(b.playW - 200) <= 6 && Math.abs(b.playH - 58) <= 1, `915x412 play ${b.playW}x${b.playH}`);
 });
 
-test('premium menu: featured panel leaves the car room and the car shifts left of centre', () => {
+test('premium menu: the car stays centred and the banner is small and fixed in ratio', () => {
   for (const [w, h] of SIZES) {
     const l = computeShowroomLayout(w, h);
-    ok(l.featW <= w * 0.36 && l.menuShift < 0, `${w}x${h}: panel ${l.featW}, shift ${l.menuShift}`);
+    ok(l.menuShift === 0, `${w}x${h}: shift ${l.menuShift}`);
     ok(l.bannerH >= 24 && l.bannerH <= 32, `${w}x${h}: banner ${l.bannerH}`);
   }
-  ok(computeShowroomLayout(640, 360).featCompact && !computeShowroomLayout(1280, 720).featCompact, 'compact only on short screens');
 });
 
 test('showroom: garage panel leaves room for the car and shifts it left', () => {

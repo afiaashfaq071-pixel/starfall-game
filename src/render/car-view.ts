@@ -15,21 +15,45 @@ const DARK = rgb(0x1b1e23);
 const TAIL = rgb(0xff2a2a);
 const HEAD = rgb(0xfff2c0);
 
-/** Forward is +z. Tail lights, a spoiler and a lighter cabin make the car readable from behind and from the side. */
+const SKIRT = rgb(0x121418);
+
+/**
+ * Forward is +z. A low coupe built from boxes: body, stepped cabin with glass, hood and rear deck (painted), splitter, diffuser,
+ * side skirts, mirrors, grille, lights and a wing. Parts 0 and 2 are the painted body and roof; PAINTED lists every painted part.
+ */
 const PARTS: BoxPart[] = [
-  { c: [0, 0.55, 0], s: [1.8, 0.5, 4.2], rgb: BODY },
-  { c: [0, 1.05, -0.3], s: [1.5, 0.5, 1.9], rgb: GLASS },
-  { c: [0, 1.33, -0.3], s: [1.56, 0.07, 1.96], rgb: ROOF },
-  { c: [0, 1.0, -1.95], s: [1.7, 0.07, 0.38], rgb: DARK },
-  { c: [-0.72, 0.9, -1.95], s: [0.07, 0.3, 0.2], rgb: DARK },
-  { c: [0.72, 0.9, -1.95], s: [0.07, 0.3, 0.2], rgb: DARK },
-  { c: [-0.62, 0.62, -2.11], s: [0.42, 0.16, 0.05], rgb: TAIL },
-  { c: [0.62, 0.62, -2.11], s: [0.42, 0.16, 0.05], rgb: TAIL },
-  { c: [-0.62, 0.62, 2.11], s: [0.42, 0.16, 0.05], rgb: HEAD },
-  { c: [0.62, 0.62, 2.11], s: [0.42, 0.16, 0.05], rgb: HEAD },
+  { c: [0, 0.5, 0], s: [1.86, 0.44, 4.3], rgb: BODY }, // 0 body (painted)
+  { c: [0, 1.02, -0.45], s: [1.5, 0.5, 1.7], rgb: GLASS }, // 1 cabin glass
+  { c: [0, 1.29, -0.45], s: [1.54, 0.07, 1.6], rgb: ROOF }, // 2 roof (painted, darker)
+  { c: [0, 1.12, -2.02], s: [1.7, 0.07, 0.38], rgb: DARK }, // 3 wing
+  { c: [-0.72, 0.94, -2.02], s: [0.07, 0.3, 0.2], rgb: DARK }, // 4 wing stand
+  { c: [0.72, 0.94, -2.02], s: [0.07, 0.3, 0.2], rgb: DARK }, // 5 wing stand
+  { c: [-0.62, 0.62, -2.17], s: [0.5, 0.14, 0.05], rgb: TAIL }, // 6 tail light
+  { c: [0.62, 0.62, -2.17], s: [0.5, 0.14, 0.05], rgb: TAIL }, // 7 tail light
+  { c: [-0.66, 0.62, 2.17], s: [0.46, 0.12, 0.05], rgb: HEAD }, // 8 headlight
+  { c: [0.66, 0.62, 2.17], s: [0.46, 0.12, 0.05], rgb: HEAD }, // 9 headlight
+  { c: [0, 0.82, 1.35], s: [1.74, 0.12, 1.5], rgb: BODY }, // 10 hood (painted)
+  { c: [0, 0.9, 0.55], s: [1.46, 0.26, 0.55], rgb: GLASS }, // 11 windscreen step
+  { c: [0, 0.82, -1.35], s: [1.74, 0.12, 1.2], rgb: BODY }, // 12 rear deck (painted)
+  { c: [0, 0.27, 2.15], s: [1.9, 0.08, 0.5], rgb: SKIRT }, // 13 front splitter
+  { c: [0, 0.27, -2.15], s: [1.9, 0.1, 0.5], rgb: SKIRT }, // 14 rear diffuser
+  { c: [-0.95, 0.3, 0], s: [0.08, 0.14, 2.5], rgb: SKIRT }, // 15 side skirt
+  { c: [0.95, 0.3, 0], s: [0.08, 0.14, 2.5], rgb: SKIRT }, // 16 side skirt
+  { c: [-0.98, 0.96, 0.5], s: [0.2, 0.1, 0.16], rgb: BODY }, // 17 mirror (painted)
+  { c: [0.98, 0.96, 0.5], s: [0.2, 0.1, 0.16], rgb: BODY }, // 18 mirror (painted)
+  { c: [0, 0.5, 2.18], s: [0.9, 0.16, 0.04], rgb: SKIRT }, // 19 grille
+];
+/** [part index, brightness] of every painted part, so Garage paint changes recolour all of them. */
+const PAINTED: ReadonlyArray<readonly [number, number]> = [
+  [0, 1],
+  [2, 0.8],
+  [10, 1],
+  [12, 1],
+  [17, 0.9],
+  [18, 0.9],
 ];
 
-/** Placeholder car: one merged body mesh plus four wheels, 5 draw calls. */
+/** Placeholder car: one merged body mesh plus four wheels with silver rims, 9 draw calls. */
 export class CarView {
   readonly group = new Group();
   private readonly frontWheels: Group[] = [];
@@ -48,14 +72,20 @@ export class CarView {
     this.group.add(body);
 
     const tyreMat = new MeshLambertMaterial({ color: 0x0c0d0f });
-    const wheelGeo = new CylinderGeometry(0.36, 0.36, 0.3, 14);
+    const wheelGeo = new CylinderGeometry(0.37, 0.37, 0.32, 16);
     wheelGeo.rotateZ(Math.PI / 2);
+    const rimMat = new MeshLambertMaterial({ color: 0xaeb4bb });
+    const rimGeo = new CylinderGeometry(0.24, 0.24, 0.16, 12);
+    rimGeo.rotateZ(Math.PI / 2);
     const place = (x: number, z: number, front: boolean): void => {
       const pivot = new Group();
-      pivot.position.set(x, 0.36, z);
+      pivot.position.set(x, 0.37, z);
       const wheel = new Mesh(wheelGeo, tyreMat);
       wheel.castShadow = true;
       pivot.add(wheel);
+      const rim = new Mesh(rimGeo, rimMat);
+      rim.position.x = Math.sign(x) * 0.09; // sits on the outer face of the tyre
+      pivot.add(rim);
       this.group.add(pivot);
       if (front) this.frontWheels.push(pivot);
     };
@@ -71,8 +101,7 @@ export class CarView {
     const fill = (part: number, k: number): void => {
       for (let v = part * 24; v < part * 24 + 24; v++) this.colourAttr.setXYZ(v, c.r * k, c.g * k, c.b * k);
     };
-    fill(0, 1);
-    fill(2, 0.8);
+    for (const [part, k] of PAINTED) fill(part, k);
     this.colourAttr.needsUpdate = true;
   }
 
