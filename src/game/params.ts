@@ -26,7 +26,10 @@ export interface VehicleParams {
   aMax: number; // m/s^2
   power: number; // m^2/s^3 (acceleration * speed limit)
   uFloor: number; // m/s, floor for the power term
-  throttleRate: number; // 1/s
+  throttleRate: number; // 1/s, how fast the smoothed throttle falls when the pedal is lifted
+  throttleRise: number; // 1/s, how fast it builds when the pedal is pressed (slower than the release, so the push comes on progressively)
+  launchFrac: number; // share of the drive acceleration available at a standstill; it builds to 1 by launchSpeed
+  launchSpeed: number; // m/s
   cd: number; // quadratic drag
   crr: number; // rolling resistance, m/s^2
   brakeDecel: number;
@@ -86,6 +89,9 @@ export const DEFAULT_PARAMS: VehicleParams = {
   power: 150,
   uFloor: 1,
   throttleRate: 6,
+  throttleRise: 2.5,
+  launchFrac: 0.55,
+  launchSpeed: 8,
   cd: 0.00273,
   crr: 0.15,
   brakeDecel: 11,

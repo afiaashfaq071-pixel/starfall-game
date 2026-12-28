@@ -81,6 +81,14 @@ export function driveAccel(u: number, throttle: number, p: VehicleParams): numbe
 }
 
 /**
+ * Progressive launch: from a standstill only launchFrac of the drive acceleration is used, building smoothly (smoothstep) to the full amount at
+ * launchSpeed. It depends on speed only, so it is the same at any frame rate. Reverse and braking do not use it.
+ */
+export function launchFactor(u: number, p: VehicleParams): number {
+  return p.launchFrac + (1 - p.launchFrac) * smoothstep(0, p.launchSpeed, u);
+}
+
+/**
  * Steering response curve. At speed a few degrees of wheel angle already use all the grip (1 g at 25 m/s needs about 2.6 degrees),
  * so a linear map makes small inputs far too strong. The curve is linear at full lock (|s| = 1 is unchanged) and flatter for small
  * inputs, more so as speed rises: shaped = sign(s) |s|^(1 + steerExpo * smoothstep(5, 25, |u|)).
@@ -166,7 +174,7 @@ function substep(s: VehicleState, inp: VehicleInput, p: VehicleParams, h: number
   // Smoothing of inputs.
   const toward = steerIn * s.steerS >= 0 && Math.abs(steerIn) > Math.abs(s.steerS);
   s.steerS = approach(s.steerS, steerIn, toward ? p.steerIn : p.steerOut, h);
-  s.throttleS = approach(s.throttleS, thr, p.throttleRate, h);
+  s.throttleS = approach(s.throttleS, thr, thr > s.throttleS ? p.throttleRise : p.throttleRate, h);
   s.hbMult = approach(s.hbMult, hb ? p.hbRearMult : 1, hb ? p.hbDown : p.hbUp, h);
 
   const u = s.u;
@@ -181,7 +189,7 @@ function substep(s: VehicleState, inp: VehicleInput, p: VehicleParams, h: number
 
   if (thr > 0) {
     if (u >= -0.5) {
-      const a = driveAccel(u, s.throttleS, p);
+      const a = driveAccel(u, s.throttleS, p) * launchFactor(u, p);
       ax += a;
       driveMag += a;
     } else {

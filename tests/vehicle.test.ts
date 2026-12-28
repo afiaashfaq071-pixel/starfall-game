@@ -8,6 +8,7 @@ import {
   driftIntent,
   driveAccel,
   frictionCircle,
+  launchFactor,
   resetState,
   shapeSteer,
   stabilityTorque,
@@ -570,6 +571,87 @@ test('ARENA car stays inside the 200 m arena and bounces', () => {
   }
   note(`    wall contacts in 60 s of driving: ${hits}`);
   ok(hits > 0, 'test should have reached a wall');
+});
+
+// ---- Progressive acceleration (launch smoothing) ----
+const LEGACY: VehicleParams = { ...DEFAULT_PARAMS, throttleRise: DEFAULT_PARAMS.throttleRate, launchFrac: 1 }; // the behaviour before the change: instant push, full acceleration from a standstill
+function launchTrace(p: VehicleParams, dt: number, seconds: number): { u: number[]; a: number[]; jerk: number } {
+  const s = createState();
+  const u: number[] = [];
+  const a: number[] = [];
+  let prevU = 0;
+  let prevA = 0;
+  let jerk = 0;
+  const n = Math.round(seconds / dt);
+  for (let k = 0; k < n; k++) {
+    stepVehicle(s, inp(0, 1), p, dt);
+    const acc = (s.u - prevU) / dt;
+    if (k > 1) jerk = Math.max(jerk, Math.abs(acc - prevA) / dt);
+    u.push(s.u);
+    a.push(acc);
+    prevA = acc;
+    prevU = s.u;
+  }
+  return { u, a, jerk };
+}
+test('ACCEL the push builds progressively: jerk is limited and speed only rises', () => {
+  const now = launchTrace(P, DT, 6);
+  const old = launchTrace(LEGACY, DT, 6);
+  note(`    peak jerk: ${old.jerk.toFixed(0)} m/s^3 before, ${now.jerk.toFixed(0)} m/s^3 now; acceleration at 0.25 s: ${old.a[14].toFixed(1)} -> ${now.a[14].toFixed(1)} m/s^2, speed at 1 s: ${old.u[59].toFixed(1)} -> ${now.u[59].toFixed(1)} m/s`);
+  ok(old.jerk > 40, 'the legacy parameters should show the old abrupt start');
+  ok(now.jerk < 20, `peak jerk ${now.jerk.toFixed(1)} m/s^3 must stay below 20`);
+  ok(now.a[14] < 0.5 * Math.max(...now.a), 'acceleration after 0.25 s is still well below its peak');
+  for (let k = 1; k < now.u.length; k++) ok(now.u[k] >= now.u[k - 1] - 1e-9, `speed must not drop while the throttle is held (step ${k})`);
+  inBand('0-100 km/h seconds (still a quick car)', (() => { const s = createState(); let t = 0; while (s.u < KMH100 && t < 20) { stepVehicle(s, inp(0, 1), P, DT); t += DT; } return t; })(), 4, 6.5);
+});
+test('ACCEL launch factor is speed-based, smooth and reaches 1', () => {
+  ok(Math.abs(launchFactor(0, P) - P.launchFrac) < 1e-12, 'standstill gives launchFrac');
+  ok(Math.abs(launchFactor(P.launchSpeed, P) - 1) < 1e-12 && Math.abs(launchFactor(40, P) - 1) < 1e-12, 'full acceleration from launchSpeed on');
+  let prev = launchFactor(-5, P);
+  for (let u = -5; u <= 20; u += 0.05) { const f = launchFactor(u, P); ok(f >= prev - 1e-12 && f <= 1 + 1e-12 && f >= P.launchFrac - 1e-12, `monotonic, bounded at ${u}`); prev = f; }
+  inBand('driveAccel contract unchanged: a_drive(0)', driveAccel(0, 1, P), 7.99, 8.01);
+});
+test('ACCEL the top speed is unchanged', () => {
+  const a = createState();
+  const b = createState();
+  const T = Math.round(60 / DT);
+  for (let k = 0; k < T; k++) { stepVehicle(a, inp(0, 1), P, DT); stepVehicle(b, inp(0, 1), LEGACY, DT); }
+  note(`    speed after 60 s at full throttle: ${a.u.toFixed(2)} m/s now, ${b.u.toFixed(2)} m/s before; maxSpeed clamp ${P.maxSpeed}`);
+  ok(Math.abs(a.u - b.u) < 0.05, 'same terminal speed');
+  ok(a.u <= P.maxSpeed, 'never above the clamp');
+});
+test('ACCEL does not depend on the step rate', () => {
+  const at = (hz: number): number => launchTrace(P, 1 / hz, 4).u[Math.round(4 * hz) - 1];
+  const u30 = at(30);
+  const u60 = at(60);
+  const u120 = at(120);
+  note(`    speed after 4 s: ${u30.toFixed(2)} (30 Hz), ${u60.toFixed(2)} (60 Hz), ${u120.toFixed(2)} (120 Hz)`);
+  ok(Math.abs(u30 - u60) / u60 < 0.02 && Math.abs(u120 - u60) / u60 < 0.02, 'within 2 percent across step rates');
+});
+test('ACCEL releasing the accelerator behaves as before', () => {
+  const s = createState();
+  s.u = 20;
+  s.throttleS = 1;
+  stepVehicle(s, inp(0, 0), P, DT);
+  ok(Math.abs(s.throttleS - (1 - P.throttleRate * DT)) < 1e-9, `throttle falls at the unchanged release rate (${s.throttleS})`);
+  const a = cruise(20);
+  const b = cruise(20);
+  a.throttleS = 1;
+  b.throttleS = 1;
+  run_(a, inp(0, 0), 3, P);
+  run_(b, inp(0, 0), 3, LEGACY);
+  ok(Math.abs(a.u - b.u) < 1e-9, 'coasting after release is identical');
+});
+test('ACCEL braking and reverse are not affected', () => {
+  const stop = (p: VehicleParams): number => { const s = cruise(25); let d = 0; for (let k = 0; k < 600 && s.u > 0.05; k++) { stepVehicle(s, inp(0, 0, 1), p, DT); d += s.u * DT; } return d; };
+  const dn = stop(P);
+  const dold = stop(LEGACY);
+  note(`    braking distance from 25 m/s: ${dn.toFixed(2)} m now, ${dold.toFixed(2)} m before`);
+  ok(Math.abs(dn - dold) < 1e-9, 'braking identical');
+  const rev = (p: VehicleParams): number => { const s = createState(); run_(s, inp(0, 0, 1), 3, p); return s.u; };
+  ok(rev(P) < -3 && Math.abs(rev(P) - rev(LEGACY)) < 1e-9, `reverse identical (${rev(P).toFixed(2)} m/s after 3 s)`);
+  const steer = (p: VehicleParams): number => { const s = cruise(15); s.throttleS = 0.5; run_(s, inp(1, 0.5), 2, p); return s.psi; };
+  ok(Number.isFinite(steer(P)) && Math.abs(steer(P)) > 0.1, 'steering with throttle still turns the car');
 });
 
 run();
