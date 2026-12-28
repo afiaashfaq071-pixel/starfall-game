@@ -17,7 +17,7 @@ import { TouchTestPanel } from './ui/touch-test';
 import { MapRuntime } from './maps/runtime';
 import { loadContent } from './maps/loader';
 import { findMap } from './maps/registry';
-import { Garage, coinsFromQuery, findPaint } from './game/garage';
+import { Garage, PAINTS, coinsFromQuery, findPaint } from './game/garage';
 import { browserStorage, loadBest, saveBest } from './save/best-score';
 import { loadControls, loadFps, loadQuality, saveControls, saveFps, saveQuality, type ControlLayout, type FpsOption } from './save/settings';
 import { LoadingMeter } from './app/loading-meter';
@@ -210,7 +210,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
           seenResets = game.resetCount;
           view.snapCamera(game.state);
         }
-        view.draw(game.prev, game.state, alpha, frameMs);
+        view.draw(game.prev, game.state, alpha, frameMs, game.brakeLit && !game.paused, !game.paused);
         hud.update(t0, game);
         touch?.tick(t0);
         const t1 = performance.now();
@@ -384,7 +384,7 @@ async function boot(root: HTMLElement): Promise<void> {
   const garage = new Garage(browserStorage());
   const grant = import.meta.env.DEV ? coinsFromQuery(window.location.search, true) : null; // development builds only; production never reads the address
   if (grant !== null) garage.grantCoins(grant);
-  const paintHex = (id: string): number => findPaint(id)?.hex ?? 0xe0472f;
+  const paintHex = (id: string): number => findPaint(id)?.hex ?? PAINTS[0].hex;
   let lay: ShowroomLayout | null = null;
   let softFrom: ScreenId = 'menu';
   let failNextLoad = false; // test hook: makes the next map load fail once, to exercise recovery
@@ -503,6 +503,16 @@ async function boot(root: HTMLElement): Promise<void> {
       },
     },
     { label: 'Loading artwork', optional: true, weight: 1, run: () => ui.loadBanner() },
+    {
+      // The GT-R variant for the saved graphics tier. If it cannot load, the placeholder car stays and the game starts anyway.
+      label: 'Loading vehicle',
+      optional: true,
+      weight: 4,
+      timeoutMs: 45000,
+      run: async () => {
+        if (!(await app?.view.loadCarModel())) throw new Error('GT-R model not available');
+      },
+    },
     {
       label: 'Preparing showroom',
       weight: 3,

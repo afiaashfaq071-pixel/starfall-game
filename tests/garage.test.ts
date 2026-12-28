@@ -79,12 +79,12 @@ test('lowering a pending level refunds it in the basket and never goes below the
 test('paint is free, pending until DONE, and persists', () => {
   const s = mem();
   const g = new Garage(s);
-  ok(g.setPaint('blue') && g.hasPending() && g.pendingCost() === 0 && g.paint === 'red', 'pending paint');
+  ok(g.setPaint('white') && g.hasPending() && g.pendingCost() === 0 && g.paint === 'black', 'pending paint');
   ok(!g.setPaint('nope'), 'unknown paint refused');
-  ok(g.done().ok && g.paint === 'blue', 'paint confirmed');
+  ok(g.done().ok && g.paint === 'white', 'paint confirmed');
   const g2 = new Garage(s);
-  ok(g2.paint === 'blue' && g2.pendingPaint === 'blue', 'paint persisted');
-  ok(PAINTS.length >= 4, 'several paints');
+  ok(g2.paint === 'white' && g2.pendingPaint === 'white', 'paint persisted');
+  ok(PAINTS.length === 4, 'several paints');
 });
 
 test('confirmed upgrades and coins persist across a new Garage', () => {
@@ -118,7 +118,7 @@ test('DONE that cannot be saved spends nothing', () => {
 
 test('corrupt or hostile saved data falls back to safe values', () => {
   const g = new Garage(mem({ [GARAGE_KEY]: '{"levels":{"speed":99,"braking":-3,"handling":"x"},"paint":"zzz"}', [COINS_KEY]: '-5' }));
-  ok(g.level('speed') === MAX_LEVEL && g.level('braking') === 0 && g.level('handling') === 0 && g.paint === 'red' && g.coins === 0, 'sanitised');
+  ok(g.level('speed') === MAX_LEVEL && g.level('braking') === 0 && g.level('handling') === 0 && g.paint === 'black' && g.coins === 0, 'sanitised');
   const g2 = new Garage(mem({ [GARAGE_KEY]: 'not json' }));
   ok(g2.level('speed') === 0, 'bad json');
   const g3 = new Garage(null);

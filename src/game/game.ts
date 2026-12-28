@@ -27,6 +27,8 @@ export class Game {
   wallHits = 0;
   /** Increments on every reset so views can snap their camera. */
   resetCount = 0;
+  /** Visual signal only: the player is braking (brake pedal or handbrake) in the latest step. Drives the brake lights; nothing in the physics reads it. */
+  brakeLit = false;
 
   constructor(best = 0) {
     this.score = new DriftScorer(undefined, best);
@@ -40,6 +42,7 @@ export class Game {
     }
     copyState(this.state, this.prev);
     if (this.paused) return;
+    this.brakeLit = (Number.isFinite(input.brake) && input.brake > 0.05) || input.handbrake;
     stepVehicle(this.state, input, this.params, dt);
     const hit = this.collision.resolveVehicle(this.state);
     if (hit) this.wallHits++;

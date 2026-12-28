@@ -5,6 +5,7 @@ import type { Effects } from '../game/effects';
 import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
 import { CarView } from './car-view';
+import { GTR_TYRE_RADIUS, gtrUrlFor, loadGtr } from './gtr-model';
 import type { SceneHost } from '../maps/runtime';
 import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
@@ -24,7 +25,7 @@ export interface GlInfo {
   webgl2: boolean;
 }
 
-/** Draws the loaded map, the placeholder car and the chase camera. Map content is added through `sceneHost`. */
+/** Draws the loaded map, the car (GT-R, or the placeholder until it loads) and the chase camera. Map content is added through `sceneHost`. */
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 export class RenderView {
@@ -34,6 +35,10 @@ export class RenderView {
   private readonly ambient = new AmbientLight(0xffffff, 1.05);
   private readonly sun = new DirectionalLight(0xffffff, 0.9);
   private readonly car = new CarView();
+  private carWanted = false;
+  private roll = 0;
+  private carSeq = 0;
+  private carLoad: { url: string; promise: Promise<boolean> } | null = null;
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
   private mapEnv: MapEnvironmentRuntime | null = null;
@@ -104,10 +109,42 @@ export class RenderView {
     this.mapEnv = env;
   }
 
+  /**
+   * Load the GT-R variant that matches the current tier (its texture limit picks the file) and show it in place of the placeholder.
+   * Only that one file is fetched. Calls for the same file share one request, and a model that is already shown is not loaded again.
+   * Resolves true when the GT-R is on the car, false when the placeholder stays (the failure is logged; it never rejects).
+   */
+  loadCarModel(): Promise<boolean> {
+    this.carWanted = true;
+    const url = gtrUrlFor(this.tier);
+    if (this.car.gtr?.url === url) return Promise.resolve(true);
+    if (this.carLoad?.url === url) return this.carLoad.promise;
+    const seq = ++this.carSeq;
+    const promise = loadGtr(url).then(
+      (model) => {
+        if (seq !== this.carSeq) {
+          model.dispose(); // the tier changed again while this file was loading
+          return false;
+        }
+        this.car.showModel(model);
+        return true;
+      },
+      (e: unknown) => {
+        console.error(`[GRIPLINE] GT-R model ${url} could not be loaded; ${this.car.gtr ? 'keeping the current model' : 'using the placeholder car'}.`, e);
+        return false;
+      },
+    ).finally(() => {
+      if (this.carLoad?.url === url) this.carLoad = null;
+    });
+    this.carLoad = { url, promise };
+    return promise;
+  }
+
   /** Change the tier used for pixel ratio. Map-level settings are applied again when the map is reloaded. */
   setTier(tier: QualityTier): void {
     this.tier = tier;
     this.resize();
+    if (this.carWanted && gtrUrlFor(tier) !== this.car.gtr?.url) void this.loadCarModel(); // swap the variant in the background
   }
 
   /** What was last applied, for the overlay and tests. */
@@ -201,6 +238,7 @@ export class RenderView {
   enterMenu(): void {
     if (this.menu) return;
     this.menu = new MenuStage(this.scene, this.tier.name);
+    this.car.setBrake(false);
     this.orbit.reset();
     if (this.fxView) this.fxView.setSuspended(true);
     this.applyEnvironment(MENU_ENV, tierQuality(this.tier));
@@ -332,7 +370,7 @@ export class RenderView {
   }
 
   /** Draw the car interpolated between the previous and current physics states. */
-  draw(prev: VehicleState, cur: VehicleState, alpha: number, frameMs: number): void {
+  draw(prev: VehicleState, cur: VehicleState, alpha: number, frameMs: number, braking = false, animate = true): void {
     const x = prev.x + (cur.x - prev.x) * alpha;
     const z = prev.z + (cur.z - prev.z) * alpha;
     let dpsi = cur.psi - prev.psi;
@@ -341,6 +379,14 @@ export class RenderView {
     const psi = prev.psi + dpsi * alpha;
     const delta = prev.delta + (cur.delta - prev.delta) * alpha;
     this.car.set(x, z, psi, delta);
+    // Wheel roll is derived for drawing only: interpolated forward speed over the real frame time, so it is smooth, stops with the car and reverses with it.
+    const u = prev.u + (cur.u - prev.u) * alpha;
+    const dtF = Math.min(Math.max(frameMs, 0), 100) / 1000;
+    if (animate && dtF > 0 && Number.isFinite(u)) {
+      this.roll = (this.roll + (u * dtF) / GTR_TYRE_RADIUS) % (2 * Math.PI);
+      this.car.setRoll(this.roll);
+    }
+    this.car.setBrake(braking);
 
     const rig = this.rig;
     rig.update(frameMs / 1000, x, z, psi, cur.u, cur.w);

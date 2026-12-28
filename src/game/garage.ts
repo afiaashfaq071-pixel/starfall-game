@@ -30,16 +30,14 @@ export interface PaintChoice {
   name: string;
   hex: number;
 }
-/** The first entry is the car's original colour. */
+/** Exactly four GT-R paints. The first is the default. Colours are tuned for the lit body, not the raw swatch. */
 export const PAINTS: readonly PaintChoice[] = [
-  { id: 'red', name: 'Racing red', hex: 0xe0472f },
-  { id: 'blue', name: 'Deep blue', hex: 0x2f62c7 },
-  { id: 'white', name: 'Pearl white', hex: 0xe6e8ec },
-  { id: 'black', name: 'Satin black', hex: 0x2a2d33 },
-  { id: 'yellow', name: 'Signal yellow', hex: 0xe6b422 },
-  { id: 'green', name: 'Forest green', hex: 0x2f8f57 },
+  { id: 'black', name: 'Black', hex: 0x1d1f24 },
+  { id: 'brown', name: 'Dark Brown', hex: 0x3d2515 },
+  { id: 'white', name: 'White', hex: 0xe8eaee },
+  { id: 'green', name: 'Dark Green', hex: 0x14412b },
 ];
-export const DEFAULT_PAINT = 'red';
+export const DEFAULT_PAINT = 'black';
 
 export function findPaint(id: string): PaintChoice | undefined {
   return PAINTS.find((p) => p.id === id);
