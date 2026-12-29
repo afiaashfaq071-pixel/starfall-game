@@ -1,10 +1,10 @@
 import { AmbientLight, Color, DirectionalLight, Fog, Material, Mesh, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import type { QualityTier } from '../quality';
-import { CameraRig } from '../game/camera-rig';
+import { CAMERA_MODES, CameraRig, nextCameraMode, type CameraMode } from '../game/camera-rig';
 import type { Effects } from '../game/effects';
 import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
-import { CarView } from './car-view';
+import { CarView, GAMEPLAY_CAR_SCALE } from './car-view';
 import { GTR_TYRE_RADIUS, gtrUrlFor, loadGtr } from './gtr-model';
 import type { SceneHost } from '../maps/runtime';
 import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
@@ -239,6 +239,8 @@ export class RenderView {
     if (this.menu) return;
     this.menu = new MenuStage(this.scene, this.tier.name);
     this.car.setBrake(false);
+    this.car.setCabinView(false); // the showroom never shows the cockpit's cleared windscreen
+    this.car.setScale(1); // the showroom shows the car at its true size; the garage gets its size from the camera framing
     this.orbit.reset();
     if (this.fxView) this.fxView.setSuspended(true);
     this.applyEnvironment(MENU_ENV, tierQuality(this.tier));
@@ -256,6 +258,7 @@ export class RenderView {
     if (this.fxView) this.fxView.setSuspended(false);
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    this.car.setScale(GAMEPLAY_CAR_SCALE);
     this.car.set(0, 0, 0, 0);
   }
 
@@ -287,8 +290,8 @@ export class RenderView {
   }
 
   /** Body colour of the car (garage paint). */
-  setCarPaint(hex: number): void {
-    this.car.setPaint(hex);
+  setCarPaint(hex: number, finish?: { metalness: number; roughness: number }): void {
+    this.car.setPaint(hex, finish);
   }
 
   /** Zoom and look height of the showroom camera. A smaller fov makes the car larger. */
@@ -322,6 +325,7 @@ export class RenderView {
     this.menuDraws++;
     this.orbit.update(Math.min(frameMs, 100) / 1000);
     this.car.set(0, 0, this.orbit.yaw, 0);
+    this.menu.setFrontYaw(this.orbit.yaw);
     const dx = MENU_CAMERA.x;
     const dz = MENU_CAMERA.z;
     const r = Math.hypot(dx, dz);
@@ -355,6 +359,28 @@ export class RenderView {
     this.fxView = new EffectsView(this.scene, fx);
   }
 
+  /** The player camera in use: chase, official, cockpit or hood. */
+  get cameraMode(): CameraMode {
+    return this.rig.mode;
+  }
+
+  /** Switch camera. The view eases to the new one; the car and the simulation are not touched. */
+  setCameraMode(m: CameraMode): CameraMode {
+    if (CAMERA_MODES.includes(m)) this.rig.setMode(m);
+    return this.rig.mode;
+  }
+
+  /** Chase -> Official -> Cockpit -> Hood -> Chase. */
+  cycleCamera(): CameraMode {
+    this.rig.setMode(nextCameraMode(this.rig.mode));
+    return this.rig.mode;
+  }
+
+  /** Back to the Chase camera (start of a driving session). */
+  resetCameraMode(): void {
+    this.rig.reset();
+  }
+
   /** Put the camera straight behind the car with no smoothing, for example after a reset. */
   snapCamera(state: VehicleState): void {
     this.rig.snap(state.x, state.z, state.psi);
@@ -383,12 +409,13 @@ export class RenderView {
     const u = prev.u + (cur.u - prev.u) * alpha;
     const dtF = Math.min(Math.max(frameMs, 0), 100) / 1000;
     if (animate && dtF > 0 && Number.isFinite(u)) {
-      this.roll = (this.roll + (u * dtF) / GTR_TYRE_RADIUS) % (2 * Math.PI);
+      this.roll = (this.roll + (u * dtF) / (GTR_TYRE_RADIUS * this.car.visualScale)) % (2 * Math.PI);
       this.car.setRoll(this.roll);
     }
     this.car.setBrake(braking);
 
     const rig = this.rig;
+    rig.carScale = this.car.visualScale;
     rig.update(frameMs / 1000, x, z, psi, cur.u, cur.w);
     if (this.topView) {
       this.camera.position.set(x, 38, z - 0.01);
@@ -397,8 +424,11 @@ export class RenderView {
       this.camera.position.set(rig.x, rig.y, rig.z);
       this.camera.lookAt(rig.lookX, rig.lookY, rig.lookZ);
     }
-    if (Math.abs(this.camera.fov - rig.fov) > 0.05) {
+    this.car.setCabinView(rig.mode === 'cockpit');
+    const wantNear = rig.near > 0 ? rig.near : (this.settings?.cameraNear ?? this.camera.near);
+    if (Math.abs(this.camera.fov - rig.fov) > 0.05 || this.camera.near !== wantNear) {
       this.camera.fov = rig.fov;
+      this.camera.near = wantNear;
       this.camera.updateProjectionMatrix();
     }
     this.fxView?.update(this.camera);

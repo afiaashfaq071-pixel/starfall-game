@@ -9,6 +9,7 @@ import { islamabad } from './definitions/islamabad';
 import { newYork } from './definitions/new-york';
 import { melbourne } from './definitions/melbourne';
 import { testArena } from './definitions/test-arena';
+import { testRoad } from './definitions/test-road';
 
 /** The approved assignment. Cities must not move between modes and modes must not merge. */
 export const OFFICIAL_ASSIGNMENT: Readonly<Record<OfficialMapId, GameMode>> = {
@@ -94,7 +95,7 @@ export function validateMaps(official: readonly MapDefinition[], dev: readonly M
 }
 
 const OFFICIAL: readonly MapDefinition[] = [karachi, lahore, murree, kashmir, texas, mumbai, islamabad, newYork, melbourne];
-const DEV: readonly MapDefinition[] = [testArena];
+const DEV: readonly MapDefinition[] = [testArena, testRoad];
 
 const startupProblems = validateMaps(OFFICIAL, DEV);
 if (startupProblems.length) throw new Error(`Invalid map registry: ${startupProblems.join('; ')}`);

@@ -7,10 +7,10 @@ export type MapMode = GameMode | 'test';
 
 export const OFFICIAL_MAP_IDS = ['karachi', 'lahore', 'murree', 'kashmir', 'texas', 'mumbai', 'islamabad', 'new-york', 'melbourne'] as const;
 export type OfficialMapId = (typeof OFFICIAL_MAP_IDS)[number];
-export type MapId = OfficialMapId | 'test-arena';
+export type MapId = OfficialMapId | 'test-arena' | 'test-road';
 
 /** Content builders that exist. 'unbuilt' is a bare placeholder ground used by maps that have no real content yet. */
-export const CONTENT_IDS = ['test-arena', 'unbuilt'] as const;
+export const CONTENT_IDS = ['test-arena', 'test-road', 'unbuilt'] as const;
 export type ContentId = (typeof CONTENT_IDS)[number];
 
 /** Whether a design choice was approved by the project owner or is still open. */
@@ -90,7 +90,7 @@ export interface TerrainConfig {
 }
 
 export interface CollisionConfig {
-  kind: 'unauthored' | 'arena-walls';
+  kind: 'unauthored' | 'arena-walls' | 'road-box';
   halfExtentM: number | null;
 }
 

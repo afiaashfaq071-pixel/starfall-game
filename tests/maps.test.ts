@@ -60,9 +60,9 @@ test('MAPS invalid ids are rejected, including prototype names', () => {
 
 test('MAPS the test arena is a development map and never in selection lists', () => {
   const dev = developmentMaps();
-  ok(dev.length === 1 && dev[0].id === 'test-arena' && dev[0].mode === 'test' && dev[0].buildStatus === 'test-map', 'dev map');
-  ok(!officialMaps().some((d) => d.id === 'test-arena'), 'in official');
-  for (const m of ['explore', 'driving', 'drifting'] as GameMode[]) ok(!mapsForMode(m).some((d) => d.id === 'test-arena'), `in ${m}`);
+  ok(dev.length === 2 && dev[0].id === 'test-arena' && dev[1].id === 'test-road' && dev.every((d) => d.mode === 'test' && d.buildStatus === 'test-map'), 'dev maps');
+  ok(!officialMaps().some((d) => d.id === 'test-arena' || d.id === 'test-road'), 'in official');
+  for (const m of ['explore', 'driving', 'drifting'] as GameMode[]) ok(!mapsForMode(m).some((d) => d.id === 'test-arena' || d.id === 'test-road'), `in ${m}`);
 });
 
 test('MAPS none of the nine is claimed as built', () => {

@@ -29,13 +29,22 @@ export interface PaintChoice {
   id: string;
   name: string;
   hex: number;
+  /** Paint finish. Omitted means the standard gloss (metalness 0.2, roughness 0.3); a metallic paint sets its own. */
+  finish?: { metalness: number; roughness: number };
 }
-/** Exactly four GT-R paints. The first is the default. Colours are tuned for the lit body, not the raw swatch. */
+/**
+ * Exactly eight GT-R paints. The first is the default. Colours are tuned for the lit body, not the raw swatch.
+ * The first four ids are the ones earlier versions saved, so an old save still resolves to the same paint.
+ */
 export const PAINTS: readonly PaintChoice[] = [
-  { id: 'black', name: 'Black', hex: 0x1d1f24 },
+  { id: 'black', name: 'Black', hex: 0x24272d },
   { id: 'brown', name: 'Dark Brown', hex: 0x3d2515 },
   { id: 'white', name: 'White', hex: 0xe8eaee },
-  { id: 'green', name: 'Dark Green', hex: 0x14412b },
+  { id: 'green', name: 'Dark Green', hex: 0x17502f },
+  { id: 'racing-red', name: 'Racing Red', hex: 0xc3121b },
+  { id: 'silver', name: 'Metallic Silver', hex: 0xaeb4bd, finish: { metalness: 0.45, roughness: 0.34 } },
+  { id: 'blue', name: 'Deep Blue', hex: 0x15348a, finish: { metalness: 0.3, roughness: 0.3 } },
+  { id: 'yellow', name: 'Yellow', hex: 0xe6b50c },
 ];
 export const DEFAULT_PAINT = 'black';
 

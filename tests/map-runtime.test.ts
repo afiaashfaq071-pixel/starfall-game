@@ -125,12 +125,12 @@ test('RUNTIME 100 load/unload cycles leave nothing behind', async () => {
 
 test('RUNTIME every one of the nine maps and the test arena can be loaded and unloaded', async () => {
   const r = rig();
-  for (const id of [...officialMaps().map((d) => d.id), 'test-arena']) {
+  for (const id of [...officialMaps().map((d) => d.id), 'test-arena', 'test-road']) {
     const m = await r.rt.load(id);
     ok(m.def.id === id, id);
     r.rt.unload();
   }
-  ok(r.builds.length === 10 && r.all.every((x) => x.disposed === 1) && r.host.nodes.size === 0, 'cleanup');
+  ok(r.builds.length === 11 && r.all.every((x) => x.disposed === 1) && r.host.nodes.size === 0, 'cleanup');
 });
 
 test('RUNTIME unknown id rejects and keeps the current map untouched', async () => {

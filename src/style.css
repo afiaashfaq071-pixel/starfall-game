@@ -307,14 +307,14 @@ body {
   /* On touch screens the dial sits centred above Brake and Gas, clear of the car (middle), the wheel (left) and the pause button (top right). */
   .speedo {
     width: clamp(120px, 33.5vh, 150px);
-    right: calc(max(32px, env(safe-area-inset-right)) + (78px + 28px + 66px - clamp(120px, 33.5vh, 150px)) / 2);
-    bottom: calc(max(28px, env(safe-area-inset-bottom)) + 116px + 12px);
+    right: calc(var(--t-edge-r) + (var(--t-aw) + var(--t-gap) + var(--t-bw) - clamp(120px, 33.5vh, 150px)) / 2);
+    bottom: calc(var(--t-bottom) + var(--t-ah) + 14px);
   }
   @media (max-height: 420px) {
     .speedo {
       width: clamp(107px, 31.5vh, 131px);
-      right: calc(max(32px, env(safe-area-inset-right)) + (68px + 20px + 58px - clamp(107px, 31.5vh, 131px)) / 2);
-      bottom: calc(18px + 100px + 8px);
+      right: calc(var(--t-edge-r) + (var(--t-aw) + var(--t-gap) + var(--t-bw) - clamp(107px, 31.5vh, 131px)) / 2);
+      bottom: calc(var(--t-bottom) + var(--t-ah) + 8px);
     }
   }
 }
@@ -329,6 +329,37 @@ body {
   -webkit-user-select: none;
 }
 
+/*
+ * Touch controls: translucent silver, angular plates. Sizes and gaps are variables so the speedometer and the camera button can be
+ * placed from the same numbers. Gaps are wide on purpose, so a thumb never lands on the neighbour.
+ */
+:root {
+  --t-edge: max(32px, env(safe-area-inset-left));
+  --t-edge-r: max(32px, env(safe-area-inset-right));
+  --t-bottom: 34px;
+  --t-gap: 52px; /* between brake and accelerator */
+  --t-sgap: 48px; /* between the two steering arrows */
+  --t-aw: 84px;
+  --t-ah: 128px;
+  --t-bw: 72px;
+  --t-bh: 100px;
+  --t-steer: 112px;
+  --t-wheel: 192px;
+}
+@media (max-height: 420px) {
+  :root {
+    --t-bottom: 22px;
+    --t-gap: 40px;
+    --t-sgap: 36px;
+    --t-aw: 70px;
+    --t-ah: 104px;
+    --t-bw: 60px;
+    --t-bh: 80px;
+    --t-steer: 92px;
+    --t-wheel: 154px;
+  }
+}
+
 #touch .tbtn {
   position: absolute;
   display: flex;
@@ -339,116 +370,99 @@ body {
   white-space: pre;
   line-height: 1;
   font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--c-silver, #c9cdd2);
-  background: rgba(0, 0, 0, 0.5);
-  border: 2px solid var(--c-silver-dim, #8a9099);
-  border-radius: 50%;
+  letter-spacing: 0.06em;
+  color: rgba(226, 229, 233, 0.92);
+  background: transparent;
+  border: none;
   pointer-events: none; /* the layer does the hit-testing, by rectangle */
-  font-size: 14px;
-  /* 32 px keeps buttons clear of Android edge-swipe gestures */
-  --edge: max(32px, env(safe-area-inset-left));
-  --gap: 28px; /* clear space between neighbouring controls */
-  --bottom: 28px;
+  font-size: 12px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
 }
 
-#touch .tbtn.down {
-  background: var(--c-red, #c4161c);
-  border-color: var(--c-white, #f1f2f4);
-  color: var(--c-white, #f1f2f4);
-}
-
-/* accelerator and brake: pedal-shaped, translucent, ridged. Gas is the tall one. */
+/* accelerator and brake */
 #touch .accel,
 #touch .brake {
   flex-direction: column;
   justify-content: flex-end;
-  gap: 6px;
-  padding-bottom: 9px;
-  border-radius: 16px;
-  background: rgba(36, 39, 44, 0.55);
-  border: 2px solid rgba(201, 205, 210, 0.7);
+  padding-bottom: 8px;
 }
 #touch .accel {
-  bottom: var(--bottom);
-  right: max(32px, env(safe-area-inset-right));
-  width: 78px;
-  height: 116px;
-  font-size: 15px;
+  bottom: var(--t-bottom);
+  right: var(--t-edge-r);
+  width: var(--t-aw);
+  height: var(--t-ah);
 }
 #touch .brake {
-  bottom: var(--bottom);
-  right: calc(max(32px, env(safe-area-inset-right)) + 78px + var(--gap));
-  width: 66px;
-  height: 88px;
-  font-size: 12px;
+  bottom: var(--t-bottom);
+  right: calc(var(--t-edge-r) + var(--t-aw) + var(--t-gap));
+  width: var(--t-bw);
+  height: var(--t-bh);
 }
-#touch .pedal__grip {
+#touch .pedal__svg {
   position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 8%;
-  width: 80%;
-  height: 56%;
-  color: rgba(201, 205, 210, 0.45);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#touch .pedal__plate {
+  fill: rgba(150, 156, 165, 0.34);
+  stroke: rgba(214, 218, 223, 0.85);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+#touch .pedal__chev path {
+  stroke: rgba(236, 239, 242, 0.8);
+  stroke-width: 6;
+  vector-effect: non-scaling-stroke;
 }
 #touch .pedal__label {
   position: relative;
-  letter-spacing: 0.08em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
-#touch .accel.down,
-#touch .brake.down {
-  background: rgba(196, 22, 28, 0.82);
-  border-color: var(--c-white, #f1f2f4);
+#touch .accel.down .pedal__plate,
+#touch .brake.down .pedal__plate {
+  fill: rgba(224, 32, 42, 0.78);
+  stroke: var(--c-white, #f1f2f4);
 }
-#touch .accel.down .pedal__grip,
-#touch .brake.down .pedal__grip {
-  color: rgba(255, 255, 255, 0.7);
+#touch .accel.down .pedal__chev path,
+#touch .brake.down .pedal__chev path {
+  stroke: #fff;
 }
 
 /* layout 1: steering wheel. Dark-grey translucent, three spokes, silver detail. It turns with the finger. */
 #touch .wheel {
-  bottom: var(--bottom);
-  left: var(--edge);
-  width: 192px;
-  height: 192px;
+  bottom: var(--t-bottom);
+  left: var(--t-edge);
+  width: var(--t-wheel);
+  height: var(--t-wheel);
   border-radius: 50%;
-  background: transparent;
-  border: none;
-  color: rgba(88, 93, 100, 0.72);
+  color: rgba(96, 101, 109, 0.74);
 }
-
 #touch .wheel .wheel__svg {
   width: 100%;
   height: 100%;
   transform: rotate(var(--wheel-turn, 0deg));
   will-change: transform;
 }
-
 #touch .wheel .wheel__mark {
   fill: var(--c-red, #c4161c);
 }
-
 #touch .wheel.down {
-  background: transparent;
-  border: none;
-  color: rgba(120, 126, 134, 0.85);
+  color: rgba(124, 130, 138, 0.88);
 }
 
-/* layout 2: large left and right arrow plates side by side, bottom-left */
+/* layout 2: two large chevron arrows, bottom-left, with a wide gap */
 #touch .steer {
-  bottom: var(--bottom);
-  width: 112px;
-  height: 112px;
-  border: none;
-  background: transparent;
-  border-radius: 0;
+  bottom: var(--t-bottom);
+  width: var(--t-steer);
+  height: var(--t-steer);
 }
 #touch .steer.left {
-  left: var(--edge);
+  left: var(--t-edge);
 }
 #touch .steer.right {
-  left: calc(var(--edge) + 112px + 16px);
+  left: calc(var(--t-edge) + var(--t-steer) + var(--t-sgap));
 }
 #touch .arrow__svg {
   width: 100%;
@@ -456,24 +470,22 @@ body {
   overflow: visible;
 }
 #touch .arrow__plate {
-  fill: rgba(160, 166, 174, 0.42);
-  stroke: rgba(201, 205, 210, 0.85);
+  fill: rgba(158, 164, 173, 0.4);
+  stroke: rgba(222, 226, 231, 0.9);
   stroke-width: 2.5;
 }
-#touch .arrow__inner {
-  stroke: rgba(235, 238, 241, 0.55);
-  stroke-width: 1.4;
-}
-#touch .steer.down {
-  background: transparent;
-  border: none;
+#touch .arrow__back {
+  fill: rgba(158, 164, 173, 0.2);
+  stroke: rgba(222, 226, 231, 0.5);
+  stroke-width: 1.8;
 }
 #touch .steer.down .arrow__plate {
-  fill: rgba(224, 32, 42, 0.88);
+  fill: rgba(224, 32, 42, 0.85);
   stroke: var(--c-white, #f1f2f4);
 }
-#touch .steer.down .arrow__inner {
-  stroke: rgba(255, 255, 255, 0.9);
+#touch .steer.down .arrow__back {
+  fill: rgba(224, 32, 42, 0.4);
+  stroke: rgba(255, 255, 255, 0.7);
 }
 
 #touch[data-layout='steering'] .steer,
@@ -481,33 +493,62 @@ body {
   display: none;
 }
 
-@media (max-height: 420px) {
-  #touch .tbtn {
-    --bottom: 18px;
-    --gap: 20px;
-  }
-  #touch .wheel {
-    width: 154px;
-    height: 154px;
-  }
-  #touch .accel {
-    width: 68px;
-    height: 100px;
-    font-size: 13px;
-  }
-  #touch .brake {
-    width: 58px;
-    height: 76px;
-    font-size: 11px;
-    right: calc(max(32px, env(safe-area-inset-right)) + 68px + var(--gap));
-  }
-  #touch .steer {
-    width: 92px;
-    height: 92px;
-  }
-  #touch .steer.right {
-    left: calc(var(--edge) + 92px + 14px);
-  }
+/* camera button: top-right, left of Pause, same silver glass look */
+#camera-btn {
+  position: fixed;
+  z-index: 12;
+  top: max(8px, env(safe-area-inset-top));
+  right: calc(max(8px, env(safe-area-inset-right)) + 44px + 14px);
+  width: 52px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(226, 229, 233, 0.95);
+  background: rgba(150, 156, 165, 0.26);
+  border: 2px solid rgba(214, 218, 223, 0.8);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#camera-btn svg {
+  width: 30px;
+  height: 30px;
+}
+#camera-btn .cam__body,
+#camera-btn .cam__lens,
+#camera-btn .cam__lamp {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+#camera-btn .cam__dot {
+  fill: #ff7a1a;
+}
+#camera-btn:active {
+  background: rgba(224, 32, 42, 0.75);
+}
+#camera-btn:focus-visible {
+  outline: 2px solid var(--c-red-hot, #ff3b3b);
+  outline-offset: 2px;
+}
+#camera-btn .cam__label {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  font: 700 10px/1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  color: rgba(226, 229, 233, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+#camera-btn.cam--flash .cam__label {
+  opacity: 1;
 }
 
 #touchtest {

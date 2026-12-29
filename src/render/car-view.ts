@@ -59,13 +59,18 @@ const PAINTED: ReadonlyArray<readonly [number, number]> = [
  * model is attached the placeholder is hidden and the model follows the same set()/setPaint() calls; if the model never loads the
  * placeholder stays on screen, so the game is always drivable. One CarView is shared by the showroom and driving.
  */
+/** Visual size of the car while driving. Purely cosmetic: physics, collision size and handling do not read it. */
+export const GAMEPLAY_CAR_SCALE = 1.12;
+
 export class CarView {
   readonly group = new Group();
   private readonly placeholder = new Group();
   private readonly frontWheels: Group[] = [];
   private model: GtrModel | null = null;
   private paintHex: number | null = null;
+  private paintFinish: { metalness: number; roughness: number } | undefined;
   private rollAngle = 0;
+  private scale = GAMEPLAY_CAR_SCALE;
   private readonly colourAttr: BufferAttribute;
 
   constructor() {
@@ -80,6 +85,7 @@ export class CarView {
     body.castShadow = true;
     this.placeholder.add(body);
     this.group.add(this.placeholder);
+    this.group.scale.setScalar(this.scale);
 
     const tyreMat = new MeshLambertMaterial({ color: 0x0c0d0f });
     const wheelGeo = new CylinderGeometry(0.37, 0.37, 0.32, 16);
@@ -106,9 +112,10 @@ export class CarView {
   }
 
   /** Repaint the body (and a darker roof). Glass, lights, spoiler and tyres keep their colours. */
-  setPaint(hex: number): void {
+  setPaint(hex: number, finish?: { metalness: number; roughness: number }): void {
     this.paintHex = hex;
-    this.model?.setPaint(hex);
+    this.paintFinish = finish;
+    this.model?.setPaint(hex, finish);
     const c = new Color(hex);
     const fill = (part: number, k: number): void => {
       for (let v = part * 24; v < part * 24 + 24; v++) this.colourAttr.setXYZ(v, c.r * k, c.g * k, c.b * k);
@@ -123,6 +130,21 @@ export class CarView {
     this.group.rotation.y = psi;
     for (const w of this.frontWheels) w.rotation.y = -delta;
     if (this.model) for (const w of this.model.steerPivots) w.rotation.y = -delta; // the GT-R's front wheels steer on their own pivots
+  }
+
+  /** Uniform visual scale about the ground contact point, so the tyres stay on the road. */
+  setScale(s: number): void {
+    this.scale = s;
+    this.group.scale.setScalar(s);
+  }
+
+  get visualScale(): number {
+    return this.scale;
+  }
+
+  /** Cockpit camera: clear the windscreen tint (GT-R only). */
+  setCabinView(on: boolean): void {
+    this.model?.setCabinView(on);
   }
 
   /** Wheel roll angle in radians (GT-R only; the placeholder's wheels do not roll). */
@@ -147,7 +169,7 @@ export class CarView {
     this.model = model;
     this.group.add(model.root);
     this.placeholder.visible = false;
-    if (this.paintHex !== null) model.setPaint(this.paintHex);
+    if (this.paintHex !== null) model.setPaint(this.paintHex, this.paintFinish);
     model.setWheelRoll(this.rollAngle);
     model.setBrake(false);
     old?.dispose();

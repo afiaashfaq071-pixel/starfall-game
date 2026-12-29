@@ -11,6 +11,8 @@ import { PerfOverlay } from './ui/overlay';
 import { toggleFullscreen } from './ui/fullscreen';
 import { Game } from './game/game';
 import { TuningPanel } from './ui/tuning-panel';
+import { isCameraKey } from './input/camera-key';
+import { CAMERA_LABEL, type CameraMode } from './game/camera-rig';
 import { Hud } from './ui/hud';
 import { TouchControls, wantsTouchControls } from './ui/touch-controls';
 import { TouchTestPanel } from './ui/touch-test';
@@ -274,6 +276,39 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
   pauseBtn.id = 'pause-btn';
   document.body.append(pauseBtn);
 
+  // Camera button, top-right next to Pause: one tap goes Chase -> Official -> Cockpit -> Hood -> Chase. The C key does the same.
+  const camBtn = document.createElement('button');
+  camBtn.id = 'camera-btn';
+  camBtn.type = 'button';
+  camBtn.setAttribute('aria-label', 'Change camera');
+  camBtn.innerHTML =
+    '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path class="cam__body" d="M5 15h8l3-5h16l3 5h8v24H5z" stroke-linejoin="round"/><circle class="cam__lens" cx="24" cy="26" r="8"/><circle class="cam__dot" cx="24" cy="26" r="3"/><path class="cam__lamp" d="M37 19h3"/></svg>' +
+    '<span class="cam__label" aria-live="polite"></span>';
+  document.body.append(camBtn);
+  const camLabel = camBtn.querySelector('.cam__label') as HTMLElement;
+  let camFade = 0;
+  const showCamera = (m: CameraMode, flash: boolean): void => {
+    camBtn.dataset.camera = m;
+    camLabel.textContent = CAMERA_LABEL[m].toUpperCase();
+    if (flash) {
+      camBtn.classList.add('cam--flash');
+      clearTimeout(camFade);
+      camFade = window.setTimeout(() => camBtn.classList.remove('cam--flash'), 2200);
+    }
+  };
+  const cycleCamera = (): void => {
+    if (mode !== 'game' || game.paused) return;
+    showCamera(view.cycleCamera(), true);
+  };
+  camBtn.addEventListener('click', cycleCamera);
+  window.addEventListener('keydown', (e) => {
+    if (!isCameraKey(e)) return;
+    if (mode !== 'game' || game.paused) return;
+    e.preventDefault();
+    cycleCamera();
+  });
+  showCamera(view.cameraMode, false);
+
   return {
     view,
     mode: () => mode,
@@ -341,6 +376,8 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
       await loadMap(id);
       view.exitMenu();
       game.paused = false;
+      view.resetCameraMode(); // every new session starts in Chase
+      showCamera(view.cameraMode, false);
       view.snapCamera(game.state);
       mode = 'game';
       if (!loop.isRunning) loop.start();
@@ -369,7 +406,7 @@ const BANNER_MS = 2000; // the GRIPLINE banner stage after the splash, skippable
 const LOADING_MIN_MS = 2500; // the loading screen stays at least this long; the percentage is paced by it but never exceeds the real progress
 const MENU_FOV = 25; // premium menu: the car is about 1.2 times larger than before (fov 30.5)
 const MENU_LOOK_Y = 0.55;
-const GARAGE_FOV = 27;
+const GARAGE_FOV = 21; // was 27: the car is about 1.3 times larger in the garage (framing only; the car itself is not scaled there)
 const GARAGE_LOOK_Y = 0.2;
 const SLOW_NOTICE_MS = 15000;
 
@@ -384,7 +421,7 @@ async function boot(root: HTMLElement): Promise<void> {
   const garage = new Garage(browserStorage());
   const grant = import.meta.env.DEV ? coinsFromQuery(window.location.search, true) : null; // development builds only; production never reads the address
   if (grant !== null) garage.grantCoins(grant);
-  const paintHex = (id: string): number => findPaint(id)?.hex ?? PAINTS[0].hex;
+  const paintOf = (id: string) => findPaint(id) ?? PAINTS[0];
   let lay: ShowroomLayout | null = null;
   let softFrom: ScreenId = 'menu';
   let failNextLoad = false; // test hook: makes the next map load fail once, to exercise recovery
@@ -445,7 +482,7 @@ async function boot(root: HTMLElement): Promise<void> {
     onControls: (layout) => (app ? app.setControls(layout) : (saveControls(browserStorage(), layout), layout)),
     getControls: () => app?.controls() ?? loadControls(browserStorage()),
     garage,
-    onPaint: (hex) => app?.view.setCarPaint(hex),
+    onPaint: (hex, finish) => app?.view.setCarPaint(hex, finish),
     onMenuDrag: (phase, dx, dy) => {
       if (!app) return;
       if (phase === 'start') app.view.menuDragStart();
@@ -477,7 +514,7 @@ async function boot(root: HTMLElement): Promise<void> {
 
   async function startDrive(): Promise<void> {
     try {
-      await go('game', null, () => app?.enterGame('test-arena'));
+      await go('game', null, () => app?.enterGame('test-road'));
     } catch (e) {
       ui.showToast(`Could not start: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -498,7 +535,7 @@ async function boot(root: HTMLElement): Promise<void> {
       weight: 3,
       run: async () => {
         app ??= buildApp({ onPauseRequest: () => void requestPause() });
-        app.view.setCarPaint(paintHex(garage.paint)); // the saved paint is on the car in the showroom and in driving
+        { const pc = paintOf(garage.paint); app.view.setCarPaint(pc.hex, pc.finish); } // the saved paint is on the car in the showroom and in driving
         ui.refreshQuality();
       },
     },

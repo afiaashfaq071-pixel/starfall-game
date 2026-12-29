@@ -1074,6 +1074,7 @@ body:not([data-screen='game']) #touch,
 body:not([data-screen='game']) #perf,
 body:not([data-screen='game']) #tune,
 body:not([data-screen='game']) #touchtest,
+body:not([data-screen='game']) #camera-btn,
 body:not([data-screen='game']) #pause-btn {
   display: none !important;
 }
@@ -2732,7 +2733,7 @@ body:not([data-screen='game']) #pause-btn {
 }
 .garage__swatches {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin: 6px 0 8px;
 }

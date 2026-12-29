@@ -76,6 +76,13 @@ test('lowering a pending level refunds it in the basket and never goes below the
   ok(!g.lower('speed'), 'cannot go below saved');
 });
 
+test('old saved paints still load, an unknown one falls back to black, and the new paints persist', () => {
+  for (const id of ['black', 'brown', 'white', 'green']) ok(new Garage(mem({ [GARAGE_KEY]: JSON.stringify({ levels: {}, paint: id }) })).paint === id, `old ${id}`);
+  for (const id of ['racing-red', 'silver', 'blue', 'yellow']) ok(new Garage(mem({ [GARAGE_KEY]: JSON.stringify({ levels: {}, paint: id }) })).paint === id, `new ${id}`);
+  ok(new Garage(mem({ [GARAGE_KEY]: JSON.stringify({ levels: {}, paint: 'purple' }) })).paint === 'black', 'unknown falls back');
+  ok(PAINTS.map((p) => p.name).join(',') === 'Black,Dark Brown,White,Dark Green,Racing Red,Metallic Silver,Deep Blue,Yellow', 'names');
+});
+
 test('paint is free, pending until DONE, and persists', () => {
   const s = mem();
   const g = new Garage(s);
@@ -84,7 +91,9 @@ test('paint is free, pending until DONE, and persists', () => {
   ok(g.done().ok && g.paint === 'white', 'paint confirmed');
   const g2 = new Garage(s);
   ok(g2.paint === 'white' && g2.pendingPaint === 'white', 'paint persisted');
-  ok(PAINTS.length === 4, 'several paints');
+  ok(PAINTS.length === 8, 'exactly eight paints');
+  ok(PAINTS.map((p) => p.id).join(',') === 'black,brown,white,green,racing-red,silver,blue,yellow', 'paint order');
+  ok(new Set(PAINTS.map((p) => p.hex)).size === 8, 'distinct colours');
 });
 
 test('confirmed upgrades and coins persist across a new Garage', () => {

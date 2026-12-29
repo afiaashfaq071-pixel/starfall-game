@@ -1,4 +1,4 @@
-import { Group, type PointLight, type Scene } from 'three';
+import { DirectionalLight, Group, type PointLight, type Scene } from 'three';
 import type { TierName } from '../quality';
 import type { LightingConfig, SkyFogConfig } from '../maps/types';
 import { ROOM, buildShowroom, roomOf } from './showroom';
@@ -17,6 +17,13 @@ export const MENU_ENV: { sky: SkyFogConfig; lighting: LightingConfig } = {
   },
 };
 
+/**
+ * The one front key light of the garage: white, in front of the car and a little above it, so the hood, grille and front bumper
+ * (and dark paints) are readable. It turns with the car, so it always lights the nose. A directional light, so it is cheap on every
+ * tier, and it casts no shadow. Kept moderate so white paint does not overexpose.
+ */
+export const FRONT_LIGHT = { intensity: 0.75, color: 0xffffff, distance: 5, height: 2.4, aimY: 0.5 } as const;
+
 /** Camera framing for the 3/4 showroom view (metres). */
 export const MENU_CAMERA = { x: 7.9, y: 2.6, z: -9.4, lookY: 0.55, fov: 34 } as const;
 
@@ -30,6 +37,7 @@ export class MenuStage {
   private readonly lights: PointLight[];
   private readonly accent: PointLight | null;
   private readonly overhead: Group;
+  private readonly front: DirectionalLight;
   private readonly markDisposed: () => void;
 
   constructor(
@@ -47,8 +55,23 @@ export class MenuStage {
     this.markDisposed = parts.markDisposed;
     this.lights = [parts.rim, parts.fill, parts.top].filter((l): l is PointLight => l !== null);
     this.group.add(parts.group);
+    this.front = new DirectionalLight(FRONT_LIGHT.color, FRONT_LIGHT.intensity);
+    this.front.castShadow = false;
+    this.front.target.position.set(0, FRONT_LIGHT.aimY + 0.16, 0);
+    this.group.add(this.front, this.front.target);
+    this.setFrontYaw(0);
     this.group.position.y = -0.16; // the car's wheels (y=0 origin) rest on the platform top
     scene.add(this.group);
+  }
+
+  /** Turn the front key light with the car (car heading in radians). */
+  setFrontYaw(yaw: number): void {
+    this.front.position.set(Math.sin(yaw) * FRONT_LIGHT.distance, FRONT_LIGHT.height + 0.16, Math.cos(yaw) * FRONT_LIGHT.distance);
+  }
+
+  /** The garage front light, for tests. */
+  get frontLight(): DirectionalLight {
+    return this.front;
   }
 
   get hasRimLight(): boolean {
@@ -69,6 +92,7 @@ export class MenuStage {
     this.markDisposed();
     this.scene.remove(this.group);
     for (const l of this.lights) l.dispose();
+    this.front.dispose();
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;
   }

@@ -44,7 +44,7 @@ export interface UiHandlers {
   /** Garage data: wallet, upgrades and paint (pending until DONE). */
   garage: Garage;
   /** Show this body colour on the car (preview while choosing, or the saved colour after leaving). */
-  onPaint(hex: number): void;
+  onPaint(hex: number, finish?: { metalness: number; roughness: number }): void;
   /** Manual turning of the main-menu car by pointer drag. */
   onMenuDrag(phase: 'start' | 'move' | 'end', dx: number, dy: number): void;
   /** Layout changed (first call and on resize): the caller decides the 3D view shift for the current screen. */
@@ -577,7 +577,7 @@ export class AppUI {
     const g = this.h.garage;
     if (!g.setPaint(id)) return;
     const p = findPaint(id);
-    if (p) this.h.onPaint(p.hex);
+    if (p) this.h.onPaint(p.hex, p.finish);
     this.garageMsg.textContent = '';
     this.refreshGarage();
   }
@@ -588,7 +588,7 @@ export class AppUI {
     const had = g.hasPending();
     g.discard();
     const p = findPaint(g.paint);
-    if (had && p) this.h.onPaint(p.hex);
+    if (had && p) this.h.onPaint(p.hex, p.finish);
     this.garageMsg.textContent = '';
   }
 

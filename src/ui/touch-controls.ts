@@ -9,18 +9,29 @@ interface Def {
   cls: string;
 }
 
-/** Large arrow plate for the Buttons layout: a thick chevron in translucent grey with a silver edge and a thin inner line. Pressed turns it racing red (CSS). */
+/**
+ * Large arrow plate for the Buttons layout: a wide angular chevron (like a fast-forward mark) in translucent silver, with a bright edge and a
+ * thin inner line. A second, smaller chevron behind it gives the stacked "<<" / ">>" look. Pressed turns it racing red (CSS).
+ */
 const ARROW = (dir: 'left' | 'right'): string => {
-  const pts = dir === 'right' ? '8,6 52,6 94,50 52,94 8,94 50,50' : '92,6 48,6 6,50 48,94 92,94 50,50';
-  const inner = dir === 'right' ? '20,18 48,18 80,50 48,82 20,82 54,50' : '80,18 52,18 20,50 52,82 80,82 46,50';
-  return `<svg viewBox="0 0 100 100" aria-hidden="true" class="arrow__svg"><polygon class="arrow__plate" points="${pts}" stroke-linejoin="round"/><polygon class="arrow__inner" points="${inner}" fill="none" stroke-linejoin="round"/></svg>`;
+  const f = (pts: number[][]): string => pts.map((p) => (dir === 'right' ? p[0] : 100 - p[0]) + ',' + p[1]).join(' ');
+  const big = f([[34, 8], [58, 8], [96, 50], [58, 92], [34, 92], [72, 50]]);
+  const back = f([[4, 8], [28, 8], [66, 50], [28, 92], [4, 92], [42, 50]]);
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" class="arrow__svg"><polygon class="arrow__back" points="${back}" stroke-linejoin="round"/><polygon class="arrow__plate" points="${big}" stroke-linejoin="round"/></svg>`;
 };
 
-/** Pedal face: ridged grip lines, so the pedals read as pedals and not as round buttons. */
-const GRIP = (lines: number): string => {
-  let d = '';
-  for (let i = 0; i < lines; i++) d += `<path d="M18 ${20 + i * 11}H82"/>`;
-  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" class="pedal__grip" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">${d}</svg>`;
+/** Pedal face: an angular plate with stacked chevrons. Accelerator: tall, points up. Brake: shorter, points down, other corner cut. */
+const PEDAL = (kind: 'accel' | 'brake'): string => {
+  const up = kind === 'accel';
+  const h = up ? 140 : 110;
+  const plate = up ? '24,2 98,2 98,' + (h - 22) + ' 76,' + (h - 2) + ' 2,' + (h - 2) + ' 2,24' : '2,2 76,2 98,22 98,' + (h - 2) + ' 24,' + (h - 2) + ' 2,' + (h - 24);
+  const n = up ? 3 : 2;
+  let chev = '';
+  for (let i = 0; i < n; i++) {
+    const y = 30 + i * 22;
+    chev += up ? `<path d="M24 ${y + 16}L50 ${y}L76 ${y + 16}"/>` : `<path d="M24 ${y}L50 ${y + 16}L76 ${y}"/>`;
+  }
+  return `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none" aria-hidden="true" class="pedal__svg"><polygon class="pedal__plate" points="${plate}" stroke-linejoin="round"/><g class="pedal__chev" fill="none" stroke-linecap="round" stroke-linejoin="round">${chev}</g></svg>`;
 };
 
 /** A racing steering wheel: grey translucent rim with a thin silver inner line, three spokes (left, right, bottom) and a hub. A small red mark shows the top. */
@@ -78,7 +89,7 @@ export class TouchControls {
         this.wheelEl = b;
       } else if (d.id === 'left' || d.id === 'right') b.insertAdjacentHTML('beforeend', ARROW(d.id));
       else {
-        b.insertAdjacentHTML('beforeend', GRIP(d.id === 'accel' ? 5 : 3));
+        b.insertAdjacentHTML('beforeend', PEDAL(d.id === 'accel' ? 'accel' : 'brake'));
         const lab = document.createElement('span');
         lab.className = 'pedal__label';
         lab.textContent = d.label;
