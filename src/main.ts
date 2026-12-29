@@ -282,7 +282,8 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
   camBtn.type = 'button';
   camBtn.setAttribute('aria-label', 'Change camera');
   camBtn.innerHTML =
-    '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path class="cam__body" d="M5 15h8l3-5h16l3 5h8v24H5z" stroke-linejoin="round"/><circle class="cam__lens" cx="24" cy="26" r="8"/><circle class="cam__dot" cx="24" cy="26" r="3"/><path class="cam__lamp" d="M37 19h3"/></svg>' +
+    '<svg viewBox="0 0 48 40" aria-hidden="true" focusable="false"><path class="cam__body" d="M5 11h8l3-5h16l3 5h8v24H5z" stroke-linejoin="round"/><circle class="cam__lens" cx="24" cy="22" r="8"/><circle class="cam__dot" cx="24" cy="22" r="3"/><path class="cam__lamp" d="M37 15h3"/></svg>' +
+    '<span class="cam__pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
     '<span class="cam__label" aria-live="polite"></span>';
   document.body.append(camBtn);
   const camLabel = camBtn.querySelector('.cam__label') as HTMLElement;

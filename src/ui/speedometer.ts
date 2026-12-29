@@ -1,9 +1,10 @@
 /**
- * In-game speedometer: an analog dial with a needle and a digital km/h readout. A separate HUD component.
- * Built once as SVG; per update it changes one transform and one text node, and only when the value changed.
- * Provisional style: no gameplay reference screenshot was available, so this is a GRIPLINE-styled dial (black, silver, red).
+ * In-game dial in the style of a modern racing game: a thin ticked rev ring (0 to 8, red zone at the end), a gear number in a box on top,
+ * a large speed readout (km/h) in the middle, and the gearbox mode underneath. The needle is a short bright marker on the rim and shows rpm.
+ * Built once as SVG; per update it changes one transform and two text nodes, and only when a value changed. Same place and size as before.
  */
-import { SPEEDO_MAX_KMH, SPEEDO_REDLINE_KMH, SPEEDO_SWEEP_DEG, dialTicks, polar, speedToAngle } from '../game/speedo';
+import { RPM_DIAL_MAX, RPM_REDLINE, rpmToAngle } from '../game/gearbox';
+import { polar } from '../game/speedo';
 
 const NS = 'http://www.w3.org/2000/svg';
 const C = 100;
@@ -18,51 +19,61 @@ export class Speedometer {
   readonly root = document.createElement('div');
   private readonly needle: SVGElement;
   private readonly digits: SVGTextElement;
+  private readonly gearText: SVGTextElement;
   private lastAngle = NaN;
   private lastText = '';
+  private lastGear = '';
 
   constructor(parent: HTMLElement) {
     this.root.className = 'speedo';
     this.root.setAttribute('role', 'img');
-    this.root.setAttribute('aria-label', 'Speedometer');
+    this.root.setAttribute('aria-label', 'Speedometer and gear');
     const svg = node('svg', { viewBox: '0 0 200 200', class: 'speedo__svg', 'aria-hidden': 'true' });
-    svg.append(node('circle', { cx: '100', cy: '100', r: '96', class: 'speedo__face' }), node('circle', { cx: '100', cy: '100', r: '96', class: 'speedo__ring' }));
+    svg.append(node('circle', { cx: '100', cy: '100', r: '96', class: 'speedo__face' }));
 
-    // red zone on the outer edge
-    const a0 = speedToAngle(SPEEDO_REDLINE_KMH);
-    const a1 = speedToAngle(SPEEDO_MAX_KMH);
-    const [x0, y0] = polar(C, C, 90, a0);
-    const [x1, y1] = polar(C, C, 90, a1);
-    svg.append(node('path', { d: `M ${x0.toFixed(2)} ${y0.toFixed(2)} A 90 90 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`, class: 'speedo__red' }));
+    const arc = (r: number, k0: number, k1: number, cls: string): SVGElement => {
+      const [x0, y0] = polar(C, C, r, rpmToAngle(k0));
+      const [x1, y1] = polar(C, C, r, rpmToAngle(k1));
+      const large = rpmToAngle(k1) - rpmToAngle(k0) > 180 ? 1 : 0;
+      return node('path', { d: `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`, class: cls });
+    };
+    svg.append(arc(94, 0, RPM_REDLINE, 'speedo__ring'), arc(94, RPM_REDLINE, RPM_DIAL_MAX, 'speedo__red'));
 
-    for (const t of dialTicks()) {
-      const a = speedToAngle(t.kmh);
-      const [ox, oy] = polar(C, C, 86, a);
-      const [ix, iy] = polar(C, C, t.major ? 72 : 78, a);
-      svg.append(node('line', { x1: ox.toFixed(2), y1: oy.toFixed(2), x2: ix.toFixed(2), y2: iy.toFixed(2), class: t.major ? 'speedo__tick speedo__tick--major' : 'speedo__tick' }));
-      if (t.major) {
-        const [lx, ly] = polar(C, C, 60, a);
-        const label = node('text', { x: lx.toFixed(2), y: (ly + 4).toFixed(2), class: 'speedo__num' });
-        label.textContent = String(t.kmh);
+    for (let v = 0; v <= RPM_DIAL_MAX; v += 200) {
+      const major = v % 1000 === 0;
+      const a = rpmToAngle(v);
+      const [ox, oy] = polar(C, C, 90, a);
+      const [ix, iy] = polar(C, C, major ? 80 : 85, a);
+      svg.append(node('line', { x1: ox.toFixed(2), y1: oy.toFixed(2), x2: ix.toFixed(2), y2: iy.toFixed(2), class: (major ? 'speedo__tick speedo__tick--major' : 'speedo__tick') + (v >= RPM_REDLINE ? ' speedo__tick--red' : '') }));
+      if (major) {
+        const [lx, ly] = polar(C, C, 68, a);
+        const label = node('text', { x: lx.toFixed(2), y: (ly + 4).toFixed(2), class: 'speedo__num' + (v >= RPM_REDLINE ? ' speedo__num--red' : '') });
+        label.textContent = String(v / 1000);
         svg.append(label);
       }
     }
 
-    this.digits = node('text', { x: '100', y: '142', class: 'speedo__digits' }) as SVGTextElement;
+    // gear box, speed, unit, mode
+    svg.append(node('rect', { x: '88', y: '50', width: '24', height: '24', rx: '2', class: 'speedo__gearbox' }));
+    this.gearText = node('text', { x: '100', y: '68', class: 'speedo__gear' }) as SVGTextElement;
+    this.gearText.textContent = '1';
+    this.digits = node('text', { x: '100', y: '115', class: 'speedo__digits' }) as SVGTextElement;
     this.digits.textContent = '0';
-    const unit = node('text', { x: '100', y: '160', class: 'speedo__unit' });
+    const unit = node('text', { x: '100', y: '134', class: 'speedo__unit' });
     unit.textContent = 'KM/H';
+    const mode = node('text', { x: '100', y: '156', class: 'speedo__mode' });
+    mode.textContent = 'AUTO';
     this.needle = node('g', { class: 'speedo__needle' });
-    this.needle.append(node('line', { x1: '100', y1: '108', x2: '100', y2: '22', class: 'speedo__hand' }));
-    svg.append(this.digits, unit, this.needle, node('circle', { cx: '100', cy: '100', r: '7', class: 'speedo__hub' }));
+    this.needle.append(node('line', { x1: '100', y1: '4', x2: '100', y2: '18', class: 'speedo__hand' }));
+    svg.append(this.gearText, this.digits, unit, mode, this.needle);
     this.root.append(svg);
     parent.append(this.root);
-    this.set(0);
+    this.set(0, '1', 0);
   }
 
-  /** Show a speed in km/h. */
-  set(kmh: number): void {
-    const angle = speedToAngle(kmh);
+  /** Show speed (km/h), the gear label and the engine rpm. */
+  set(kmh: number, gear: string, rpm: number): void {
+    const angle = rpmToAngle(rpm);
     if (Math.abs(angle - this.lastAngle) >= 0.4 || Number.isNaN(this.lastAngle)) {
       this.lastAngle = angle;
       (this.needle as SVGElement & ElementCSSInlineStyle).style.transform = `rotate(${angle.toFixed(1)}deg)`;
@@ -72,8 +83,9 @@ export class Speedometer {
       this.lastText = text;
       this.digits.textContent = text;
     }
+    if (gear !== this.lastGear) {
+      this.lastGear = gear;
+      this.gearText.textContent = gear;
+    }
   }
-
-  /** Sweep angle in degrees, exposed for tests. */
-  static readonly SWEEP = SPEEDO_SWEEP_DEG;
 }

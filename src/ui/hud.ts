@@ -1,6 +1,7 @@
 import type { Game } from '../game/game';
 import { msToKmh } from '../game/speedo';
 import { Speedometer } from './speedometer';
+import { Gearbox } from '../game/gearbox';
 
 const STATE_TEXT: Record<string, string> = {
   idle: '',
@@ -18,7 +19,7 @@ function el(cls: string, parent: HTMLElement): HTMLElement {
   return e;
 }
 
-/** Lightweight DOM HUD. It updates at 10 Hz and writes text only when it changed. */
+/** Lightweight DOM HUD. It updates at 20 Hz and writes text only when it changed. */
 export class Hud {
   private readonly root = document.createElement('div');
   private readonly total: HTMLElement;
@@ -29,6 +30,7 @@ export class Hud {
   private readonly angle: HTMLElement;
   private readonly hint: HTMLElement;
   private last = 0;
+  private readonly gearbox = new Gearbox();
   private readonly cache = new Map<HTMLElement, string>();
 
   constructor() {
@@ -53,7 +55,8 @@ export class Hud {
   }
 
   update(nowMs: number, game: Game): void {
-    if (nowMs - this.last < 100) return;
+    if (nowMs - this.last < 50) return;
+    const dtMs = nowMs - this.last;
     this.last = nowMs;
     const s = game.state;
     const sc = game.score;
@@ -62,7 +65,8 @@ export class Hud {
     this.set(this.chain, live ? `+${Math.round(sc.chain)}  x${sc.multiplier}` : sc.state === 'banked' || sc.state === 'failed' ? `${sc.state === 'banked' ? '+' : ''}${Math.round(sc.lastResult)}` : '');
     this.set(this.status, game.paused ? 'Paused' : STATE_TEXT[sc.state] ?? '');
     this.set(this.best, `Best ${Math.round(sc.best)}`);
-    this.speedo.set(msToKmh(Math.hypot(s.u, s.w)));
+    this.gearbox.update(msToKmh(Math.hypot(s.u, s.w)), dtMs / 1000, s.u < 0);
+    this.speedo.set(msToKmh(Math.hypot(s.u, s.w)), this.gearbox.label, this.gearbox.rpm);
     this.set(this.angle, `${Math.round(Math.abs((s.beta * 180) / Math.PI))}\u00b0`);
     this.root.dataset.state = sc.state;
   }
