@@ -20,6 +20,8 @@ export class Gearbox {
   gear = 1;
   rpm = RPM_IDLE;
   reverse = false;
+  /** Counts every gear change, so a caller can notice a shift (for the tail-light blink). */
+  shifts = 0;
   private since = 1;
 
   /** kmh: speed along the car (>= 0); backwards: the car is rolling in reverse. dt: seconds since the last call. */
@@ -34,9 +36,11 @@ export class Gearbox {
       if (this.since >= SHIFT_HOLD_S) {
         if (this.gear < top.length && speed > top[this.gear - 1] * UPSHIFT_AT) {
           this.gear++;
+          this.shifts++;
           this.since = 0;
         } else if (this.gear > 1 && speed < top[this.gear - 1] * DOWNSHIFT_AT) {
           this.gear--;
+          this.shifts++;
           this.since = 0;
         }
       }

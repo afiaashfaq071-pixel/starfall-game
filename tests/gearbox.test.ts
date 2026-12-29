@@ -68,6 +68,14 @@ test('GEAR a shift is never repeated within the hold time, and reverse shows R',
   ok(g.label === '1', 'back to 1 when stopped');
 });
 
+test('GEAR every gear change is counted, so the tail lights can blink once per shift', () => {
+  const { g } = climb(135, 16);
+  ok(g.shifts === 4, `4 upshifts counted (${g.shifts})`);
+  const before = g.shifts;
+  g.update(135, 1 / 60);
+  ok(g.shifts === before, 'no shift, no count');
+});
+
 test('GEAR bad numbers are handled, and the needle angle spans the dial', () => {
   const g = new Gearbox();
   g.update(NaN, NaN);

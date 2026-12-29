@@ -212,8 +212,8 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
           seenResets = game.resetCount;
           view.snapCamera(game.state);
         }
-        view.draw(game.prev, game.state, alpha, frameMs, game.brakeLit && !game.paused, !game.paused);
         hud.update(t0, game);
+        view.draw(game.prev, game.state, alpha, frameMs, (game.brakeLit || hud.shiftFlash(t0)) && !game.paused, !game.paused);
         touch?.tick(t0);
         const t1 = performance.now();
         stats.record(t1, frameMs, t1 - t0);

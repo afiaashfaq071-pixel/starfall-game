@@ -35,7 +35,7 @@ async function layoutChecks(browser, url, vp, tag) {
   const carBox = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
   t.check(carBox.w > 0, `[${label}] note visible=${noteVisible} (hidden on narrow phones)`);
   const dev = await page.locator('text=Test drive (dev)').count();
-  t.check(tag === 'dev' ? dev === 1 : dev === 0, `[${label}] Test Drive button ${tag === 'dev' ? 'present in dev' : 'absent in production'} (${dev})`);
+  t.check(dev === 1, `[${label}] Test Drive button present exactly once, in dev and in production by request (${dev})`);
   await ctx.close();
 }
 

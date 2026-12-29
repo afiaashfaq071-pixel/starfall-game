@@ -442,7 +442,8 @@ export class AppUI {
     // Honest placeholder note, and the development-only test drive (not built into production).
     const mid = el('div', 'menu__mid');
     mid.append(el('span', 'menu__note', 'Car model: temporary placeholder'));
-    if (import.meta.env.DEV) mid.append(button({ label: 'Test drive (dev)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
+    // Shown in production too, by request, so the 2 km test road can be reached on the deployed site.
+    mid.append(button({ label: 'Test drive (dev)', kind: 'secondary', small: true, onClick: () => this.h.onTestDrive() }));
 
     const play = el('button', 'menu__play');
     play.type = 'button';
