@@ -437,8 +437,6 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
       const col = new Float32Array((verts + skirt) * 3);
       const idx: number[] = [];
       const colour = new Color();
-      const proj = { excess: 0 };
-      void proj;
       let o = 0;
       for (let j = 0; j <= n; j++)
         for (let i = 0; i <= n; i++) {
@@ -476,16 +474,13 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
       for (let j = 0; j <= n - 1; j++) edge.push(j * (n + 1) + n);
       for (let i = n; i >= 1; i--) edge.push(n * (n + 1) + i);
       for (let j = n; j >= 1; j--) edge.push(j * (n + 1));
-      const nextOf = (e: number, k: number): number => edge[(k + 1) % edge.length];
-      edge.forEach((vi, k) => {
+      edge.forEach((vi) => {
         const s = o++;
         pos[s * 3] = pos[vi * 3];
         pos[s * 3 + 1] = pos[vi * 3 + 1] - 5;
         pos[s * 3 + 2] = pos[vi * 3 + 2];
         nor.set([nor[vi * 3], nor[vi * 3 + 1], nor[vi * 3 + 2]], s * 3);
         col.set([col[vi * 3] * 0.7, col[vi * 3 + 1] * 0.7, col[vi * 3 + 2] * 0.7], s * 3);
-        void nextOf;
-        void k;
       });
       edge.forEach((vi, k) => {
         const vn = edge[(k + 1) % edge.length];
