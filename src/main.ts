@@ -213,6 +213,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
           view.snapCamera(game.state);
         }
         hud.update(t0, game);
+        view.ground = game.ground;
         view.draw(game.prev, game.state, alpha, frameMs, (game.brakeLit || hud.shiftFlash(t0)) && !game.paused, !game.paused);
         touch?.tick(t0);
         const t1 = performance.now();

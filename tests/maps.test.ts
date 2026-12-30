@@ -66,7 +66,10 @@ test('MAPS the test arena is a development map and never in selection lists', ()
 });
 
 test('MAPS none of the nine is claimed as built', () => {
-  for (const d of officialMaps()) ok(d.buildStatus === 'not-built' && d.content === 'unbuilt', `${d.id} claims content`);
+  for (const d of officialMaps()) {
+    if (d.id === 'murree') ok(d.buildStatus === 'built' && d.content === 'murree', 'murree is the first built city');
+    else ok(d.buildStatus === 'not-built' && d.content === 'unbuilt', `${d.id} claims content`);
+  }
 });
 
 test('MAPS ids, names and descriptions are unique and populated', () => {

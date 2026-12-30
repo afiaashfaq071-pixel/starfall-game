@@ -69,7 +69,7 @@ export function mapFacts(d: MapDefinition): Array<[string, string]> {
   const rows: Array<[string, string]> = [
     ['Environment', env],
     ['Weather', wx.charAt(0).toUpperCase() + wx.slice(1)],
-    ['Map content', d.buildStatus === 'not-built' ? 'Placeholder ground (not built yet)' : 'Test content'],
+    ['Map content', d.buildStatus === 'not-built' ? 'Placeholder ground (not built yet)' : d.buildStatus === 'built' ? 'Built map' : 'Test content'],
   ];
   if (d.landmarks.length) rows.push(['Landmark', d.landmarks.map((l) => l.name).join(', ')]);
   if (d.features.stunts.length) rows.push(['Planned', d.features.stunts.map((s) => s.replace(/-/g, ' ')).join(', ')]);

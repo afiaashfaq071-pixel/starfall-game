@@ -25,11 +25,11 @@ export class SmokePool {
     this.size = new Float32Array(max);
   }
 
-  spawn(x: number, z: number, vx: number, vz: number, size: number, life: number): void {
+  spawn(x: number, z: number, vx: number, vz: number, size: number, life: number, baseY = 0): void {
     const i = this.head;
     this.head = (this.head + 1) % this.max;
     this.x[i] = x;
-    this.y[i] = 0.75; // billboards are up to about 1.5 m wide, so they start high enough not to be cut off by the ground
+    this.y[i] = 0.75 + baseY; // billboards are up to about 1.5 m wide, so they start high enough not to be cut off by the ground
     this.z[i] = z;
     this.vx[i] = vx;
     this.vz[i] = vz;
@@ -78,14 +78,14 @@ export class SkidBuffer {
     this.positions = new Float32Array(maxQuads * 12);
   }
 
-  addSegment(x0: number, z0: number, x1: number, z1: number, halfWidth: number): void {
+  addSegment(x0: number, z0: number, x1: number, z1: number, halfWidth: number, baseY = 0): void {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);
     if (!(len > 1e-4)) return;
     const nx = (-dz / len) * halfWidth;
     const nz = (dx / len) * halfWidth;
-    const y = 0.045;
+    const y = 0.045 + baseY;
     const o = this.head * 12;
     const p = this.positions;
     p[o] = x0 + nx;
@@ -145,6 +145,8 @@ export class Effects {
   readonly smoke: SmokePool;
   readonly skid: SkidBuffer;
   intensity = 0;
+  /** Height of the ground under the car, set by the game each step so smoke and skid marks sit on sloping roads. 0 on flat maps. */
+  baseY = 0;
   private acc = [0, 0];
   private last = [{ x: 0, z: 0, ok: false }, { x: 0, z: 0, ok: false }];
   private seed = 12345;
@@ -196,7 +198,7 @@ export class Effects {
           l.z = wz;
           l.ok = true;
         } else if (Math.hypot(wx - l.x, wz - l.z) >= SKID_STEP) {
-          this.skid.addSegment(l.x, l.z, wx, wz, SKID_HALF_WIDTH);
+          this.skid.addSegment(l.x, l.z, wx, wz, SKID_HALF_WIDTH, this.baseY);
           l.x = wx;
           l.z = wz;
         }
@@ -208,7 +210,7 @@ export class Effects {
         this.acc[w] += SMOKE_RATE * k * dt;
         while (this.acc[w] >= 1) {
           this.acc[w] -= 1;
-          this.smoke.spawn(wx, wz, vx * 0.25 + (this.rnd() - 0.5) * 0.8, vz * 0.25 + (this.rnd() - 0.5) * 0.8, 0.8 + this.rnd() * 0.5, 0.9 + this.rnd() * 0.5);
+          this.smoke.spawn(wx, wz, vx * 0.25 + (this.rnd() - 0.5) * 0.8, vz * 0.25 + (this.rnd() - 0.5) * 0.8, 0.8 + this.rnd() * 0.5, 0.9 + this.rnd() * 0.5, this.baseY);
         }
       }
     }

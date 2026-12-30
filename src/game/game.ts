@@ -1,5 +1,5 @@
 import { ARENA_HALF } from './arena';
-import { FlatGround, SquareWallCollision, type CollisionWorld, type GroundQuery, type MapWorld } from '../maps/world';
+import { FlatGround, SquareWallCollision, newGroundSample, type CollisionWorld, type GroundQuery, type MapWorld } from '../maps/world';
 import type { SpawnPoint } from '../maps/types';
 import { DriftScorer } from './drift-score';
 import { Effects } from './effects';
@@ -22,6 +22,7 @@ export class Game {
   /** Current map's collision, ground and spawn. Defaults to the prototype arena until a map is loaded. */
   collision: CollisionWorld = new SquareWallCollision(ARENA_HALF);
   ground: GroundQuery = new FlatGround();
+  private readonly gs = newGroundSample();
   spawn: SpawnPoint = { x: 0, z: 0, psi: 0 };
   paused = false;
   wallHits = 0;
@@ -48,6 +49,8 @@ export class Game {
     if (hit) this.wallHits++;
     const c = this.state;
     this.score.update(dt, c.u, c.beta, c.r, hit);
+    this.ground.sample(c.x, c.z, this.gs);
+    this.effects.baseY = this.gs.height;
     this.effects.update(dt, c, this.params, input.handbrake);
   }
 

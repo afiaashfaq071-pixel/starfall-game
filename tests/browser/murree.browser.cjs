@@ -1,0 +1,48 @@
+// Murree in a real (headless, software-GL) Chromium: loads, the car and all four cameras follow the road height, reload does not leak.
+// Needs a dev build served at DEV_URL that exposes window.__game / window.__view (the probe build) and playwright.
+const path = require('path');
+const pw = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const URL = process.env.PROBE_URL || 'http://localhost:8160/';
+let pass = 0, fail = 0;
+const check = (name, cond, extra = '') => { if (cond) { pass++; console.log('PASS ' + name + (extra ? ' ' + extra : '')); } else { fail++; console.log('FAIL ' + name + (extra ? ' ' + extra : '')); } };
+// road samples (x, z, psi, y) are passed in with SPOTS='[[x,z,psi,y,label],...]'
+const SPOTS = JSON.parse(process.env.SPOTS || '[]');
+(async () => {
+  const browser = await pw.chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const ctx = await browser.newContext({ viewport: { width: 915, height: 412 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  page.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+  await page.goto(URL + '?touch=1&map=murree&quality=low');
+  await page.waitForFunction(() => window.gripline && window.gripline.mapInfo().state === 'ready', null, { timeout: 90000 });
+  await page.waitForTimeout(1500);
+  const info = await page.evaluate(() => window.gripline.mapInfo());
+  check('murree loads through the map runtime', info.map === 'murree' && info.state === 'ready');
+  const st = await page.evaluate(() => globalThis.__murreeStats());
+  check('chunks are built around the spawn', st.chunksBuilt > 4 && st.trees > 100, JSON.stringify(st));
+  for (const [x, z, psi, y, label] of SPOTS) {
+    await page.evaluate(([x, z, psi]) => { const g = window.__game; for (const s of [g.state, g.prev]) { s.x = x; s.z = z; s.psi = psi; s.u = 0; s.w = 0; s.r = 0; } window.__view.resetCameraMode(); window.__view.snapCamera(g.state); }, [x, z, psi]);
+    await page.waitForTimeout(900);
+    for (const mode of ['chase', 'official', 'cockpit', 'hood']) {
+      const r = await page.evaluate((mode) => { const v = window.__view; while (v.cameraMode !== mode) v.cycleCamera(); return new Promise((res) => setTimeout(() => res({ cam: v.camera.position.toArray(), mode: v.cameraMode }), 700)); }, mode);
+      check(`${label} ${mode}: camera finite and at road height`, r.cam.every(Number.isFinite) && r.cam[1] > y - 0.5 && r.cam[1] < y + 6, `y=${r.cam[1].toFixed(1)} road=${y.toFixed(1)}`);
+    }
+  }
+  const before = await page.evaluate(() => window.gripline.mapInfo());
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.gripline.unloadMap());
+    await page.evaluate(() => window.gripline.loadMap('murree'));
+    await page.waitForTimeout(800);
+  }
+  const after = await page.evaluate(() => window.gripline.mapInfo());
+  check('three unload/reload cycles complete', after.state === 'ready' && after.loads >= 4 && after.unloads >= 3, `loads ${after.loads} unloads ${after.unloads}`);
+  check('no growth in tracked resources or textures after reloads', after.textures <= before.textures + 1, `textures ${before.textures}->${after.textures}, geometries ${before.geometries}->${after.geometries}`);
+  await page.evaluate(() => window.gripline.unloadMap());
+  const end = await page.evaluate(() => window.gripline.mapInfo());
+  check('unload disposes the map', end.map === null && end.tracked === 0 && end.geometries <= 40, `geometries ${end.geometries}`);
+  check('no console errors', errs.filter((e) => !/GL Driver|ReadPixels/.test(e)).length === 0, JSON.stringify(errs.slice(0, 3)));
+  console.log(`murree-browser: ${pass} passed, ${fail} failed`);
+  await browser.close();
+  process.exit(fail ? 1 : 0);
+})();

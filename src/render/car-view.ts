@@ -125,9 +125,11 @@ export class CarView {
   }
 
   /** psi: heading; delta: right-positive front wheel angle (heading increases to the left). */
-  set(x: number, z: number, psi: number, delta: number): void {
-    this.group.position.set(x, 0, z);
+  set(x: number, z: number, psi: number, delta: number, y = 0, pitch = 0): void {
+    this.group.position.set(x, y, z);
+    this.group.rotation.order = 'YXZ';
     this.group.rotation.y = psi;
+    this.group.rotation.x = -pitch; // nose up on a climb; 0 on flat maps
     for (const w of this.frontWheels) w.rotation.y = -delta;
     if (this.model) for (const w of this.model.steerPivots) w.rotation.y = -delta; // the GT-R's front wheels steer on their own pivots
   }

@@ -9,7 +9,7 @@ import { GTR_TYRE_RADIUS, gtrUrlFor, loadGtr } from './gtr-model';
 import type { SceneHost } from '../maps/runtime';
 import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
-import type { MapEnvironmentRuntime } from '../maps/world';
+import { newGroundSample, type GroundQuery, type MapEnvironmentRuntime } from '../maps/world';
 import { renderSettings, type RenderSettings } from './render-settings';
 import { MenuOrbit } from './menu-orbit';
 import { MENU_CAMERA, MENU_ENV, MenuStage } from './menu-stage';
@@ -105,6 +105,11 @@ export class RenderView {
   }
 
   /** Map sky animation and weather for the loaded map, or null when none. Set by the code that loads maps. */
+  /** Ground of the current map. Gameplay draws read it to lift the car and camera; null on the menu. */
+  ground: GroundQuery | null = null;
+  private readonly gs = newGroundSample();
+  private readonly gs2 = newGroundSample();
+
   setMapEnvironment(env: MapEnvironmentRuntime | null): void {
     this.mapEnv = env;
   }
@@ -386,13 +391,14 @@ export class RenderView {
     this.rig.snap(state.x, state.z, state.psi);
   }
 
+  private carY = 0;
   /** Keep the sun's shadow window centred on the car, snapped to shadow texels so shadows do not shimmer. */
   private placeSun(x: number, z: number): void {
     const texel = this.shadowSize > 0 ? (this.shadowExtent * 2) / this.shadowSize : 0;
     const sx = texel > 0 ? Math.round(x / texel) * texel : x;
     const sz = texel > 0 ? Math.round(z / texel) * texel : z;
-    this.sun.target.position.set(sx, 0, sz);
-    this.sun.position.set(sx + this.sunDir.x * 80, this.sunDir.y * 80, sz + this.sunDir.z * 80);
+    this.sun.target.position.set(sx, this.carY, sz);
+    this.sun.position.set(sx + this.sunDir.x * 80, this.carY + this.sunDir.y * 80, sz + this.sunDir.z * 80);
   }
 
   /** Draw the car interpolated between the previous and current physics states. */
@@ -404,7 +410,15 @@ export class RenderView {
     else if (dpsi < -Math.PI) dpsi += 2 * Math.PI;
     const psi = prev.psi + dpsi * alpha;
     const delta = prev.delta + (cur.delta - prev.delta) * alpha;
-    this.car.set(x, z, psi, delta);
+    // The vehicle is planar; the renderer lifts the car (and later the camera) to the road height of the current map.
+    let gy = 0;
+    let pitch = 0;
+    if (this.ground) {
+      const gs = this.ground.sample(x, z, this.gs);
+      gy = gs.height;
+      pitch = gs.ny > 0.2 ? Math.atan(-(gs.nx * Math.sin(psi) + gs.nz * Math.cos(psi)) / gs.ny) : 0;
+    }
+    this.car.set(x, z, psi, delta, gy, pitch);
     // Wheel roll is derived for drawing only: interpolated forward speed over the real frame time, so it is smooth, stops with the car and reverses with it.
     const u = prev.u + (cur.u - prev.u) * alpha;
     const dtF = Math.min(Math.max(frameMs, 0), 100) / 1000;
@@ -418,11 +432,17 @@ export class RenderView {
     rig.carScale = this.car.visualScale;
     rig.update(frameMs / 1000, x, z, psi, cur.u, cur.w);
     if (this.topView) {
-      this.camera.position.set(x, 38, z - 0.01);
-      this.camera.lookAt(x, 0, z);
+      this.camera.position.set(x, 38 + gy, z - 0.01);
+      this.camera.lookAt(x, gy, z);
     } else {
-      this.camera.position.set(rig.x, rig.y, rig.z);
-      this.camera.lookAt(rig.lookX, rig.lookY, rig.lookZ);
+      let cy = rig.y + gy;
+      // keep chase and official cameras above hillsides they pass behind (cockpit and hood sit on the car)
+      if (this.ground && (rig.mode === 'chase' || rig.mode === 'official')) {
+        const h = this.ground.sample(rig.x, rig.z, this.gs2).height + 0.8;
+        if (cy < h) cy = h;
+      }
+      this.camera.position.set(rig.x, cy, rig.z);
+      this.camera.lookAt(rig.lookX, rig.lookY + gy, rig.lookZ);
     }
     this.car.setCabinView(rig.mode === 'cockpit');
     const wantNear = rig.near > 0 ? rig.near : (this.settings?.cameraNear ?? this.camera.near);
@@ -433,6 +453,7 @@ export class RenderView {
     }
     this.fxView?.update(this.camera);
     this.mapEnv?.update(frameMs / 1000, this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    this.carY = gy;
     if (this.shadowOn) this.placeSun(x, z);
     this.lastPrev = prev;
     this.lastCur = cur;

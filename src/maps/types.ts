@@ -10,7 +10,7 @@ export type OfficialMapId = (typeof OFFICIAL_MAP_IDS)[number];
 export type MapId = OfficialMapId | 'test-arena' | 'test-road';
 
 /** Content builders that exist. 'unbuilt' is a bare placeholder ground used by maps that have no real content yet. */
-export const CONTENT_IDS = ['test-arena', 'test-road', 'unbuilt'] as const;
+export const CONTENT_IDS = ['test-arena', 'test-road', 'murree', 'unbuilt'] as const;
 export type ContentId = (typeof CONTENT_IDS)[number];
 
 /** Whether a design choice was approved by the project owner or is still open. */
@@ -77,20 +77,20 @@ export interface SpawnPoint {
 }
 
 export interface RoadConfig {
-  layout: 'unauthored' | 'open-flat';
+  layout: 'unauthored' | 'open-flat' | 'mountain-network';
   /** Metres. Null until decided after visual and gameplay review. */
   defaultWidthM: number | null;
 }
 
 export interface TerrainConfig {
-  kind: 'unauthored' | 'flat';
+  kind: 'unauthored' | 'flat' | 'heightfield';
   /** Map size in metres. Null: not decided; maps are not required to share dimensions. */
   extentM: { x: number; z: number } | null;
   maxHeightM: number | null;
 }
 
 export interface CollisionConfig {
-  kind: 'unauthored' | 'arena-walls' | 'road-box';
+  kind: 'unauthored' | 'arena-walls' | 'road-box' | 'road-corridor';
   halfExtentM: number | null;
 }
 
@@ -128,8 +128,8 @@ export interface MapDefinition {
   description: string;
   /** What the map is meant to resemble. Planned content, not built content. */
   inspiration: string;
-  /** 'not-built': nothing but a placeholder ground exists. 'test-map': internal development map. */
-  buildStatus: 'not-built' | 'test-map';
+  /** 'not-built': nothing but a placeholder ground exists. 'built': has its own authored content. 'test-map': internal development map. */
+  buildStatus: 'not-built' | 'built' | 'test-map';
   content: ContentId;
   environment: EnvironmentPreset;
   weather: WeatherPreset;

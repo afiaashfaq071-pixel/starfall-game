@@ -10,6 +10,7 @@ import type { ContentId } from './types';
 const MODULES: Record<ContentId, () => Promise<{ default: MapContent }>> = {
   'test-arena': () => import('./content/test-arena'),
   'test-road': () => import('./content/test-road'),
+  murree: () => import('./content/murree'),
   unbuilt: () => import('./content/unbuilt'),
 };
 
