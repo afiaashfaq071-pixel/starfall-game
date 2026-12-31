@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Mesh, MeshLambertMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, Object3D, Vector3 } from 'three';
 import { buildBoxes, type BoxPart } from './box-mesh';
 import type { GtrModel } from './gtr-model';
 
@@ -64,9 +64,16 @@ export const GAMEPLAY_CAR_SCALE = 1.12;
 
 export class CarView {
   readonly group = new Group();
+  /** The sprung body: everything except the road. Leans, pitches and bobs (setBody); the wheel nodes are moved back so the tyres stay put. */
+  private readonly sus = new Group();
   private readonly placeholder = new Group();
+  private readonly wheelNodes: Array<{ node: Object3D; base: Vector3 }> = [];
+  private readonly tmpM = new Matrix4();
+  private readonly tmpInv = new Matrix4();
+  private readonly tmpV = new Vector3();
   private readonly frontWheels: Group[] = [];
   private model: GtrModel | null = null;
+  private readonly placeholderWheels: Array<{ node: Object3D; base: Vector3 }> = [];
   private paintHex: number | null = null;
   private paintFinish: { metalness: number; roughness: number } | undefined;
   private rollAngle = 0;
@@ -84,7 +91,8 @@ export class CarView {
     const body = new Mesh(geo, new MeshLambertMaterial({ vertexColors: true }));
     body.castShadow = true;
     this.placeholder.add(body);
-    this.group.add(this.placeholder);
+    this.sus.add(this.placeholder);
+    this.group.add(this.sus);
     this.group.scale.setScalar(this.scale);
 
     const tyreMat = new MeshLambertMaterial({ color: 0x0c0d0f });
@@ -103,6 +111,7 @@ export class CarView {
       rim.position.x = Math.sign(x) * 0.09; // sits on the outer face of the tyre
       pivot.add(rim);
       this.placeholder.add(pivot);
+      this.placeholderWheels.push({ node: pivot, base: pivot.position.clone() });
       if (front) this.frontWheels.push(pivot);
     };
     place(0.95, 1.3, true);
@@ -132,6 +141,33 @@ export class CarView {
     this.group.rotation.x = -pitch; // nose up on a climb; 0 on flat maps
     for (const w of this.frontWheels) w.rotation.y = -delta;
     if (this.model) for (const w of this.model.steerPivots) w.rotation.y = -delta; // the GT-R's front wheels steer on their own pivots
+  }
+
+  /**
+   * Sprung body pose (drawing only): roll about the forward axis, pitch about the side axis (positive = nose down), heave in metres.
+   * The wheels do not follow the body: each wheel node is moved by the inverse of the body pose so its tyre stays exactly where it was,
+   * on the road. Call after set().
+   */
+  setBody(roll: number, pitch: number, heave: number): void {
+    const sus = this.sus;
+    const level = roll === 0 && pitch === 0 && heave === 0;
+    sus.position.set(0, heave, 0);
+    sus.rotation.set(pitch, 0, roll);
+    sus.updateMatrix();
+    const nodes = this.model ? this.wheelNodes : this.placeholderWheels;
+    for (const w of nodes) w.node.position.copy(w.base);
+    if (level) return;
+    this.group.updateMatrixWorld(true);
+    this.tmpInv.copy(sus.matrix).invert();
+    const gInv = this.tmpM.copy(this.group.matrixWorld).invert();
+    for (const w of nodes) {
+      const parent = w.node.parent;
+      if (!parent) continue;
+      // where the wheel is now (carried by the body), and where it would be with a level body
+      const v = w.node.getWorldPosition(this.tmpV);
+      v.applyMatrix4(gInv).applyMatrix4(this.tmpInv).applyMatrix4(this.group.matrixWorld);
+      w.node.position.copy(parent.worldToLocal(v));
+    }
   }
 
   /** Uniform visual scale about the ground contact point, so the tyres stay on the road. */
@@ -169,8 +205,10 @@ export class CarView {
   showModel(model: GtrModel): void {
     const old = this.model;
     this.model = model;
-    this.group.add(model.root);
+    this.sus.add(model.root);
     this.placeholder.visible = false;
+    this.wheelNodes.length = 0;
+    for (const n of [...model.steerPivots, ...model.rearWheelPivots]) this.wheelNodes.push({ node: n, base: n.position.clone() });
     if (this.paintHex !== null) model.setPaint(this.paintHex, this.paintFinish);
     model.setWheelRoll(this.rollAngle);
     model.setBrake(false);

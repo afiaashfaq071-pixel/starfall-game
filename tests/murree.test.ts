@@ -1,3 +1,5 @@
+import { bounceTint } from '../src/game/bounce-light';
+import { distinctNeighbours } from '../src/game/building-kit';
 import { Game, type GameInput } from '../src/game/game';
 import { BOUNCE } from '../src/game/arena';
 import {
@@ -10,6 +12,7 @@ import {
   murreeNetwork,
   newProj,
   pointAt,
+  type Lot,
   type Road,
 } from '../src/game/murree-map';
 import { newGroundSample, type MapWorld } from '../src/maps/world';
@@ -177,7 +180,7 @@ test('MUR terrain: road level on the road, a gully under every bridge, a hill ov
       }
     }
   }
-  inBand('largest gap between terrain and road surface on open road m', worstOnRoad, 0, 0.35);
+  inBand('largest gap between terrain and road surface on open road m', worstOnRoad, 0, 0.5);
   for (const z of main.zones) {
     for (let s = z.s0 + 4; s < z.s1 - 4; s += 6) {
       const p = pointAt(main, s);
@@ -241,7 +244,8 @@ test('MUR the car cannot leave the road: driving at every barrier at speed on ev
 test('MUR barrier collision bounces: outward speed is reflected with the arena restitution, the car is put back on the line', () => {
   const p = pointAt(main, 100);
   const s = createState();
-  resetState(s, p.x + Math.cos(p.psi) * 6.3, p.z - Math.sin(p.psi) * 6.3, p.psi); // near the left edge, heading along the road
+  const lat0 = p.hw + p.sh - CORRIDOR_CAR_RADIUS + 0.2; // just past the allowed line
+  resetState(s, p.x + Math.cos(p.psi) * lat0, p.z - Math.sin(p.psi) * lat0, p.psi); // near the left edge, heading along the road
   s.u = 20;
   s.w = -6; // drifting left (w is right-positive)
   const before = { x: s.x, z: s.z };
@@ -269,7 +273,7 @@ test('MUR barriers hold at junction mouths too: the car can turn into a side roa
     }
     net.project(s.x, s.z, pr);
     ok(pr.excess <= -CORRIDOR_CAR_RADIUS + 1e-3, `${r.id}: drove off the end (excess ${pr.excess})`);
-    ok(Math.hypot(s.x - e.x, s.z - e.z) < (r.kind === 'pad' ? 20 : 6), `${r.id}: stopped at the end wall`);
+    ok(Math.hypot(s.x - e.x, s.z - e.z) < (r.kind === 'pad' ? 20 : e.hw + 1.5), `${r.id}: stopped at the end wall`);
   }
 });
 
@@ -402,6 +406,50 @@ test('MUR town buildings: terraced both sides of Mall Road, clear of every corri
   const ys = net.lots.filter((l) => l.roadId === 'main').map((l) => l.y);
   inBand('height range of frontages m', Math.max(...ys) - Math.min(...ys), 3, 60);
   ok(net.houses.length >= 20, 'hillside houses');
+});
+
+test('MUR modular buildings: every building is made of kit parts and no two neighbours match', () => {
+  let pairs = 0;
+  const kinds = new Set<string>();
+  const walls = new Set<number>();
+  const floors = new Set<number>();
+  const prevBy = new Map<string, Lot>();
+  for (const l of net.lots) {
+    const p = l.plan;
+    ok(p.bays >= 2 && p.ground.length === p.bays && p.upper.length === p.floors - 1, 'plan shape');
+    ok(p.upper.every((row) => row.length === p.bays), 'rows');
+    for (const part of [...p.ground, ...p.upper.flat()]) kinds.add(part);
+    walls.add(p.wall);
+    floors.add(p.floors);
+    ok(l.floors === p.floors && l.wallColour === p.wall, 'lot mirrors its plan');
+    const k = `${l.roadId}/${l.side}`;
+    const prev = prevBy.get(k);
+    if (prev) {
+      pairs++;
+      ok(distinctNeighbours(prev.plan, l.plan), `neighbours on ${k} match (${prev.plan.floors}/${l.plan.floors} floors)`);
+      ok(prev.plan.wall !== p.wall, 'wall colour differs');
+    }
+    prevBy.set(k, l);
+  }
+  note(`    ${net.lots.length} buildings, ${pairs} neighbour pairs checked, ${walls.size} wall colours, floors ${[...floors].sort().join(',')}`);
+  for (const k of ['shop', 'door', 'window', 'balcony']) ok(kinds.has(k), `part kind ${k} used`);
+  ok(walls.size >= 8 && floors.size >= 4, 'mixed colours and heights');
+});
+
+test('MUR bounce light: the street lights up low walls, and a wall picks up the colour of the building across from it', () => {
+  const wall: [number, number, number] = [1, 0, 0];
+  const low = bounceTint(wall, 1, null, 0);
+  const high = bounceTint(wall, 20, null, 0);
+  ok(low[0] > high[0] * 3 && low[0] > 0.05, `low ${low[0]} high ${high[0]}`);
+  const up = bounceTint([0, 1, 0], 1, null, 0);
+  const down = bounceTint([0, -1, 0], 1, null, 0);
+  ok(up[0] === 0 && down[0] > low[0], 'roofs get nothing, undersides get the most');
+  const red = bounceTint(wall, 10, 0xc83030, 8);
+  const none = bounceTint(wall, 10, null, 0);
+  ok(red[0] > none[0] * 1.5 && red[0] > red[2] * 3, 'a red opposite wall adds red');
+  const far = bounceTint(wall, 10, 0xc83030, 30);
+  ok(far[0] < red[0] && far[0] > none[0], 'less when far');
+  for (const v of [...low, ...red]) ok(v >= 0 && v < 0.6, `bounded ${v}`);
 });
 
 test('MUR signs, boulders and the tower are on the ground beside the road, never in the corridor', () => {

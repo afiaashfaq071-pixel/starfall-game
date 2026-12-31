@@ -6,6 +6,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   Group,
+  HemisphereLight,
   IcosahedronGeometry,
   InstancedMesh,
   LinearMipmapLinearFilter,
@@ -20,6 +21,7 @@ import {
 import {
   BRIDGE_DEPTH,
   TUNNEL_HEIGHT,
+  TUNNEL_HILL,
   murreeNetwork,
   pointAt,
   type Lot,
@@ -29,6 +31,7 @@ import {
   type Sign,
   type TreeSpec,
 } from '../game/murree-map';
+import { bounceTint } from '../game/bounce-light';
 import type { BuildContext } from '../maps/runtime';
 import { addOwned } from './map-build';
 
@@ -170,6 +173,21 @@ class Mesher {
       }
     }
   }
+  /**
+   * Tint the colours of vertices from `start` on by the baked bounce light: `fn` gets the vertex position and normal and returns the extra
+   * light as a fraction of the vertex colour.
+   */
+  bake(start: number, fn: (p: V3, n: V3) => V3): void {
+    for (let i = start; i < this.p.length / 3; i++) {
+      const t = fn([this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]], [this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]]);
+      this.c[i * 3] *= 1 + t[0];
+      this.c[i * 3 + 1] *= 1 + t[1];
+      this.c[i * 3 + 2] *= 1 + t[2];
+    }
+  }
+  get vertexCount(): number {
+    return this.p.length / 3;
+  }
   geometry(): BufferGeometry | null {
     if (this.empty) return null;
     const g = new BufferGeometry();
@@ -190,12 +208,13 @@ interface TierPlan {
   grid: number;
   treeSpacing: number;
   facadePx: number;
-  balconies: boolean;
+  /** Kit detail: 0 flat parts, 1 frames and rails, 2 adds mullions and slatted balconies. */
+  detail: 0 | 1 | 2;
 }
 function planFor(textureMaxSize: number): TierPlan {
-  if (textureMaxSize >= 1024) return { grid: 32, treeSpacing: 5.5, facadePx: 256, balconies: true };
-  if (textureMaxSize >= 512) return { grid: 24, treeSpacing: 7, facadePx: 128, balconies: true };
-  return { grid: 16, treeSpacing: 9, facadePx: 64, balconies: false };
+  if (textureMaxSize >= 1024) return { grid: 32, treeSpacing: 5.5, facadePx: 256, detail: 2 };
+  if (textureMaxSize >= 512) return { grid: 24, treeSpacing: 7, facadePx: 128, detail: 1 };
+  return { grid: 16, treeSpacing: 9, facadePx: 64, detail: 0 };
 }
 export const CHUNK = 96;
 
@@ -372,6 +391,8 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
 
   const root = addOwned(ctx, new Group());
   root.name = 'murree';
+  // one hemisphere light: cool sky from above, warm wet-street bounce from below (a soft stand-in for light bouncing off the road)
+  root.add(new HemisphereLight(0xaab8c8, 0x6a5f55, 0.3));
 
   // ---- bucket every placed thing by chunk
   const chunks = new Map<string, Chunk>();
@@ -411,6 +432,13 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
   const candidates = [...chunks.values()];
 
   /* ------------------------------------------------------------------------------------------------ chunk content */
+  // Where the hill meets a tunnel the terrain would rise as a steep ramp straight across the opening and close it. The ramp cells
+  // inside the opening are left out of the terrain mesh instead, and endStructure puts a flat roof cap over the gap.
+  const mouths: Array<{ x: number; z: number; sn: number; cs: number; w: number }> = [];
+  for (const r of net.roads) for (const zn of r.zones) if (zn.kind === 'tunnel') for (const e of [zn.s0, zn.s1]) {
+    const p = pointAt(r, e);
+    mouths.push({ x: p.x, z: p.z, sn: Math.sin(p.psi), cs: Math.cos(p.psi), w: p.hw + p.sh });
+  }
   const buildTerrain = (c: Chunk): void => {
     const N = plan.grid;
     const cell = CHUNK / N;
@@ -465,6 +493,15 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
           const b = a + 1;
           const cc = a + n + 1;
           const d = cc + 1;
+          if (mouths.length) {
+            const hMin = Math.min(pos[a * 3 + 1], pos[b * 3 + 1], pos[cc * 3 + 1], pos[d * 3 + 1]);
+            const hMax = Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[cc * 3 + 1], pos[d * 3 + 1]);
+            if (hMax - hMin > 5) {
+              const mx = (pos[a * 3] + pos[d * 3]) / 2;
+              const mz = (pos[a * 3 + 2] + pos[d * 3 + 2]) / 2;
+              if (mouths.some((m) => Math.abs((mx - m.x) * m.cs - (mz - m.z) * m.sn) < m.w + 1 && Math.abs((mx - m.x) * m.sn + (mz - m.z) * m.cs) < cell * step * 1.6)) continue;
+            }
+          }
           if ((i + j) % 2 === 0) idx.push(a, cc, b, b, cc, d);
           else idx.push(a, cc, d, a, d, b);
         }
@@ -542,9 +579,10 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
     if (!c.lots.length && !c.houses.length) return;
     const fac = new Mesher(true);
     const trim = new Mesher();
-    for (const l of c.lots) building(net, l, fac, trim, plan.balconies);
-    for (const l of c.houses) building(net, l, fac, trim, false);
-    for (const m of [fac, trim]) {
+    const glass = new Mesher();
+    for (const l of c.lots) building(net, l, fac, trim, glass, plan.detail);
+    for (const l of c.houses) building(net, l, fac, trim, glass, plan.detail === 2 ? 1 : 0);
+    for (const m of [fac, trim, glass]) {
       const g = m.geometry();
       if (!g) continue;
       res.own(g);
@@ -734,6 +772,11 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
         strip(-0.14, 0.12, yellow);
         strip(0.14, 0.12, yellow);
       } else if (i % 3 === 0) strip(0, 0.14, white);
+      // wide roads carry four lanes: a dashed white divider in the middle of each carriageway
+      if (a.hw >= 8 && !curved && i % 4 < 2) {
+        strip(-a.hw / 2, 0.12, white);
+        strip(a.hw / 2, 0.12, white);
+      }
     }
   }
   // stop line on side roads and a zebra crossing a little way in
@@ -904,19 +947,23 @@ function endStructure(net: MurreeNetwork, r: Road, kind: 'bridge' | 'tunnel', s:
     const [x0, y0] = arch[q];
     const [x1, y1] = arch[q + 1];
     // wall panel from the arch up to the top edge
-    solid.quad(out(x0, y0), out(x1, y1), out(x1, top), out(x0, top), face, ref, true);
+    solid.quad(out(x0, y0), out(x1, y1), out(x1, top), out(x0, top), face, ref, false);
     // pale rim around the opening
     const k0 = 1.0;
-    solid.quad(out(x0, y0, 0.06), out(x1, y1, 0.06), out(x1 + (x1 / w) * 0.0, y1 + 0.0, 0.5), out(x0, y0, 0.5), rim, ref, true);
+    solid.quad(out(x0, y0, 0.06), out(x1, y1, 0.06), out(x1 + (x1 / w) * 0.0, y1 + 0.0, 0.5), out(x0, y0, 0.5), rim, ref, false);
     void k0;
   }
   // side panels from the arch springing to the wing edge
   for (const side of [-1, 1]) {
-    solid.quad(out(side * w, 0), out(side * outer, 0), out(side * outer, top), out(side * w, top), face, ref, true);
+    solid.quad(out(side * w, 0), out(side * outer, 0), out(side * outer, top), out(side * w, top), face, ref, false);
     // wing wall running back along the cutting
-    solid.quad(out(side * outer, 0), out(side * (outer + 2.5), 0, -6), out(side * (outer + 2.5), top, -6), out(side * outer, top), face, ref, true);
+    solid.quad(out(side * outer, 0), out(side * (outer + 2.5), 0, -6), out(side * (outer + 2.5), top, -6), out(side * outer, top), face, ref, false);
     solid.box(out(side * w, 0)[0], p.y + 0.6, out(side * w, 0)[2], p.psi, 0, 0.9, 1.2, 1.0, rim);
   }
+  // flat roof of the hill over the first metres of the tunnel, where the terrain mesh is cut away (see buildTerrain)
+  const capY = TUNNEL_HILL;
+  const green = rgb(0x425c3a);
+  solid.quad(out(-outer, capY, 0), out(outer, capY, 0), out(outer, capY, -11), out(-outer, capY, -11), green, [p.x, p.y + 60, p.z], false);
   // header beam with a hazard stripe along its lower edge
   solid.box(out(0, top + 0.3)[0], p.y + top + 0.3, out(0, top + 0.3)[2], p.psi, 0, outer * 2, 0.6, 0.8, rim);
   void net;
@@ -979,7 +1026,36 @@ function towerMesh(m: Mesher, t: { x: number; y: number; z: number }): void {
 }
 
 /* -------------------------------------------------------------------------------------------------------- buildings */
-function building(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, balconies: boolean): void {
+/** Renders a lot's plan: textured side and back walls, and a front assembled from kit parts (shop fronts, doors, windows, balconies). */
+function building(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, glass: Mesher, detail: 0 | 1 | 2): void {
+  const starts = [fac.vertexCount, trim.vertexCount, glass.vertexCount];
+  buildingParts(net, l, fac, trim, glass, detail);
+  // baked bounce light: street light into the lower walls, and colour from the building across the street
+  const fn = (p: V3, n: V3): V3 => {
+    let opp: number | null = null;
+    let dist = 0;
+    const hz = Math.hypot(n[0], n[2]);
+    if (detail > 0 && hz > 0.5) {
+      const dx = n[0] / hz;
+      const dz = n[2] / hz;
+      for (const d of [5, 9, 14]) {
+        const o = net.lotAt(p[0] + dx * d, p[2] + dz * d, l);
+        if (o) {
+          opp = o.plan.wall;
+          dist = d;
+          break;
+        }
+      }
+    }
+    return bounceTint(n, p[1] - l.y, opp, dist);
+  };
+  fac.bake(starts[0], fn);
+  trim.bake(starts[1], fn);
+  glass.bake(starts[2], fn);
+}
+
+function buildingParts(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, glass: Mesher, detail: 0 | 1 | 2): void {
+  const plan = l.plan;
   const fx = Math.sin(l.psi);
   const fz = Math.cos(l.psi);
   const ax = Math.cos(l.psi);
@@ -990,7 +1066,6 @@ function building(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, balconi
   const floorH = 3.2;
   const ground = 3.6;
   const top = l.y + ground + (l.floors - 1) * floorH;
-  // the foundation reaches down to the ground at the lowest corner
   let low = l.y;
   for (const [u, v] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) {
     const q = P(u, v, 0);
@@ -998,65 +1073,155 @@ function building(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, balconi
   }
   const base = Math.max(low - 0.6, l.y - 16);
   const centre: V3 = [l.x, (top + base) / 2, l.z];
-  const wall = rgb(l.wallColour);
+  const wall = rgb(plan.wall);
+  const trimCol = rgb(plan.trim);
   const dark = rgb(0x5d5f60);
-  const shop = mul(rgb(0x9aa0a6), 1);
   const bays = Math.max(1, Math.round(l.w / 3.2));
   const baysD = Math.max(1, Math.round(l.d / 3.2));
   const rows = l.floors - 1;
+  // side and back walls keep the tiled window texture; the front is built from parts below
   const faces: Array<[number, number, number, number, number]> = [
-    [-hw, -hd, hw, -hd, bays], // back
-    [hw, -hd, hw, hd, baysD], // right
-    [hw, hd, -hw, hd, bays], // front
-    [-hw, hd, -hw, -hd, baysD], // left
+    [-hw, -hd, hw, -hd, bays],
+    [hw, -hd, hw, hd, baysD],
+    [-hw, hd, -hw, -hd, baysD],
   ];
-  faces.forEach(([u0, v0, u1, v1, nb], fi) => {
-    const front = fi === 2;
-    // foundation (plain)
+  for (const [u0, v0, u1, v1, nb] of faces) {
     if (base < l.y - 0.2) fac.quad(P(u0, v0, base), P(u1, v1, base), P(u1, v1, l.y), P(u0, v0, l.y), dark, centre, true, [0, 0, 0, 0, 0, 0, 0, 0]);
-    // ground floor
-    fac.quad(P(u0, v0, l.y), P(u1, v1, l.y), P(u1, v1, l.y + ground), P(u0, v0, l.y + ground), front ? shop : mul(wall, 0.9), centre, true, [0, 0, nb, 0, nb, 1, 0, 1]);
-    // upper floors
+    fac.quad(P(u0, v0, l.y), P(u1, v1, l.y), P(u1, v1, l.y + ground), P(u0, v0, l.y + ground), mul(wall, 0.9), centre, true, [0, 0, nb, 0, nb, 1, 0, 1]);
     if (rows > 0) fac.quad(P(u0, v0, l.y + ground), P(u1, v1, l.y + ground), P(u1, v1, top), P(u0, v0, top), wall, centre, true, [0, 0, nb, 0, nb, rows, 0, rows]);
-  });
-  // roofs
-  const roof = rgb(l.roofColour);
+  }
+  // the front wall: plain plaster; parts go on top
+  if (base < l.y - 0.2) fac.quad(P(hw, hd, base), P(-hw, hd, base), P(-hw, hd, l.y), P(hw, hd, l.y), dark, centre, true, [0, 0, 0, 0, 0, 0, 0, 0]);
+  fac.quad(P(hw, hd, l.y), P(-hw, hd, l.y), P(-hw, hd, top), P(hw, hd, top), wall, centre, true, [0, 0, 0, 0, 0, 0, 0, 0]);
+
+  // ---- roof
+  const roof = rgb(plan.roofColour);
   const up: V3 = [l.x, top + 10, l.z];
-  const rt = top + 0.0;
-  if (l.roof === 1) {
+  const rt = top;
+  const wallRgb = wall;
+  if (plan.roof === 1) {
     const rise = Math.min(2.6, l.w * 0.22);
     const rid0 = P(-hw - 0.3, 0, rt + rise);
     const rid1 = P(hw + 0.3, 0, rt + rise);
     trim.quad(P(-hw - 0.3, -hd - 0.4, rt), P(hw + 0.3, -hd - 0.4, rt), rid1, rid0, roof, up, true);
     trim.quad(P(-hw - 0.3, hd + 0.4, rt), P(hw + 0.3, hd + 0.4, rt), rid1, rid0, mul(roof, 0.9), up, true);
-    trim.tri(P(-hw, -hd, rt), P(-hw, hd, rt), P(-hw, 0, rt + rise), wall, [-ax, 0, -az]);
-    trim.tri(P(hw, -hd, rt), P(hw, hd, rt), P(hw, 0, rt + rise), wall, [ax, 0, az]);
-  } else if (l.roof === 2) {
+    trim.tri(P(-hw, -hd, rt), P(-hw, hd, rt), P(-hw, 0, rt + rise), wallRgb, [-ax, 0, -az]);
+    trim.tri(P(hw, -hd, rt), P(hw, hd, rt), P(hw, 0, rt + rise), wallRgb, [ax, 0, az]);
+  } else if (plan.roof === 2) {
     trim.quad(P(-hw - 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, hd + 0.4, rt), P(-hw - 0.2, hd + 0.4, rt), roof, up, true);
-    fac.quad(P(-hw, -hd, rt), P(hw, -hd, rt), P(hw, -hd, rt + 1.4), P(-hw, -hd, rt + 1.4), wall, centre, true, [0, 0, 1, 0, 1, 0.4, 0, 0.4]);
+    fac.quad(P(-hw, -hd, rt), P(hw, -hd, rt), P(hw, -hd, rt + 1.4), P(-hw, -hd, rt + 1.4), wallRgb, centre, true, [0, 0, 1, 0, 1, 0.4, 0, 0.4]);
   } else {
-    trim.box(l.x, rt + 0.15, l.z, l.psi + Math.PI / 2, 0, l.d + 0.6, 0.3, l.w + 0.6, mul(roof, 0.85));
-    trim.box(l.x + ax * hw * 0.3, rt + 0.9, l.z + az * hw * 0.3, l.psi, 0, 2.0, 1.2, 2.2, mul(wall, 0.9));
+    trim.box(l.x, rt + 0.15, l.z, l.psi, 0, l.w + 0.6, 0.3, l.d + 0.6, mul(roof, 0.85));
+    trim.box(l.x + ax * hw * 0.3, rt + 0.9, l.z + az * hw * 0.3, l.psi, 0, 2.2, 1.2, 2.0, mul(wallRgb, 0.9));
   }
-  if (balconies && l.hasBalcony && l.floors > 2) {
-    const bc = rgb(l.balconyColour);
-    for (let f = 1; f < l.floors; f++) {
-      const y = l.y + ground + (f - 1) * floorH;
-      const c = P(0, hd + 0.65, y);
-      trim.box(c[0], y + 0.08, c[2], l.psi + Math.PI, 0, l.w - 1.2, 0.16, 1.3, mul(rgb(0xcfcac0), 1));
-      const fr = P(0, hd + 1.25, y);
-      trim.box(fr[0], y + 0.6, fr[2], l.psi + Math.PI, 0, l.w - 1.2, 0.9, 0.08, bc);
-      for (const sd of [-1, 1]) {
-        const sdp = P(sd * (hw - 0.65), hd + 0.65, y);
-        trim.box(sdp[0], y + 0.6, sdp[2], l.psi + Math.PI, 0, 0.08, 0.9, 1.2, bc);
-      }
+
+  // ---- front kit
+  const bw = l.w / plan.bays;
+  const ub = (b: number): number => -hw + (b + 0.5) * bw;
+  const FV = hd; // front plane
+  const box = (u: number, y: number, v: number, w: number, h: number, dep: number, col: V3): void => {
+    const c = P(u, y, v);
+    void c;
+    const q = P(u, 0, v);
+    trim.box(q[0], y, q[2], l.psi, 0, w, h, dep, col);
+  };
+  const frontQuad = (u0: number, u1: number, y0: number, y1: number, off: number, col: V3, into: Mesher = glass): void => {
+    into.quad(P(u1, FV + off, y0), P(u0, FV + off, y0), P(u0, FV + off, y1), P(u1, FV + off, y1), col, centre, true);
+  };
+  const glassCol = (seed: number): V3 => mul(rgb(0x2b3a4a), 0.85 + 0.3 * ((seed * 7919) % 10) / 10);
+  const archTop = (u: number, hwid: number, y: number, hgt: number, col: V3): void => {
+    glass.tri(P(u - hwid, FV + 0.03, y), P(u + hwid, FV + 0.03, y), P(u, FV + 0.03, y + hgt), col, [fx, 0, fz]);
+  };
+  const windowAt = (u: number, y0: number, seed: number, style: number): void => {
+    const gc = glassCol(seed);
+    const ww = style === 3 ? 1.5 : style === 1 ? 0.8 : 0.95;
+    const wh = style === 1 ? 1.7 : style === 2 ? 1.2 : 1.3;
+    const y = y0 + 0.85;
+    frontQuad(u - ww / 2, u + ww / 2, y, y + wh, 0.03, gc);
+    if (style === 2) archTop(u, ww / 2, y + wh, 0.45, gc);
+    if (detail >= 1) {
+      box(u, y + wh + (style === 2 ? 0.5 : 0.07), FV + 0.08, ww + 0.35, 0.14, 0.22, trimCol); // lintel
+      box(u, y - 0.06, FV + 0.14, ww + 0.35, 0.12, 0.32, trimCol); // sill
+      if (style === 3 || detail >= 2) box(u, y + wh / 2, FV + 0.06, 0.07, wh, 0.1, trimCol); // mullion
     }
-  }
-  if (l.roadId !== undefined && l.hasBalcony !== undefined && l.floors > 1 && l.y > -999 && l.signColour !== undefined && balconies !== undefined) {
-    // shop sign above the ground floor
-    const sg = P(0, hd + 0.14, l.y + ground + 0.4);
-    trim.box(sg[0], sg[1], sg[2], l.psi + Math.PI, 0, l.w - 0.8, 0.9, 0.22, rgb(l.signColour));
-  }
+    if (style === 1) {
+      const sc = rgb(plan.shutter);
+      frontQuad(u - ww / 2 - 0.42, u - ww / 2 - 0.02, y, y + wh, 0.05, sc, trim);
+      frontQuad(u + ww / 2 + 0.02, u + ww / 2 + 0.42, y, y + wh, 0.05, sc, trim);
+    }
+  };
+  const doorAt = (u: number, y0: number): void => {
+    frontQuad(u - 0.55, u + 0.55, y0, y0 + 2.3, 0.04, rgb(plan.door), trim);
+    box(u, y0 + 2.38, FV + 0.1, 1.4, 0.16, 0.24, trimCol);
+    if (detail >= 1) {
+      box(u - 0.62, y0 + 1.15, FV + 0.06, 0.12, 2.3, 0.12, trimCol);
+      box(u + 0.62, y0 + 1.15, FV + 0.06, 0.12, 2.3, 0.12, trimCol);
+    }
+    box(u, y0 + 0.05, FV + 0.35, 1.5, 0.12, 0.7, mul(trimCol, 0.8));
+  };
+  const shopAt = (u: number, y0: number, b: number): void => {
+    const wd = bw - 0.45;
+    const gc = mul(rgb(0x39495a), 0.9 + 0.2 * ((b * 31 + 7) % 5) / 5);
+    if (plan.groundStyle === 2) {
+      // roller shutter: grey slats
+      frontQuad(u - wd / 2, u + wd / 2, y0 + 0.1, y0 + 2.5, 0.04, mul(rgb(0x8b9096), 1), trim);
+      if (detail >= 1) for (let k = 0; k < 4; k++) box(u, y0 + 0.5 + k * 0.5, FV + 0.07, wd, 0.05, 0.05, rgb(0x5f6469));
+    } else {
+      frontQuad(u - wd / 2, u + wd / 2, y0 + 0.3, y0 + 2.5, 0.04, gc);
+      if (plan.groundStyle === 1) archTop(u, wd / 2, y0 + 2.5, 0.6, gc);
+      box(u, y0 + 0.15, FV + 0.12, wd + 0.2, 0.3, 0.25, mul(trimCol, 0.85)); // stall riser
+    }
+    if (plan.awning) {
+      const ac = (b + (plan.groundStyle | 0)) % 2 === 0 ? rgb(plan.accent) : rgb(0xf1f1ee);
+      trim.quad(P(u - wd / 2 - 0.05, FV + 0.05, y0 + 2.75), P(u + wd / 2 + 0.05, FV + 0.05, y0 + 2.75), P(u + wd / 2 + 0.05, FV + 1.2, y0 + 2.3), P(u - wd / 2 - 0.05, FV + 1.2, y0 + 2.3), ac, [l.x + fx * 9, l.y + 8, l.z + fz * 9], true);
+    }
+  };
+  const balconyAt = (u: number, y0: number, b: number): void => {
+    windowAt(u, y0, b + 3, 1);
+    const bwid = bw - 0.35;
+    const acc = rgb(plan.accent);
+    box(u, y0 + 0.08, FV + 0.7, bwid, 0.16, 1.4, mul(trimCol, 0.9));
+    if (detail === 0) {
+      box(u, y0 + 0.6, FV + 1.35, bwid, 0.9, 0.08, acc);
+      return;
+    }
+    const style = plan.balconyStyle;
+    if (style === 0) {
+      box(u, y0 + 0.65, FV + 1.36, bwid, 0.95, 0.1, acc);
+      for (const s of [-1, 1]) box(u + (s * (bwid - 0.1)) / 2, y0 + 0.65, FV + 0.72, 0.1, 0.95, 1.3, acc);
+    } else if (style === 1) {
+      box(u, y0 + 1.1, FV + 1.36, bwid, 0.08, 0.08, acc);
+      const n = Math.max(3, Math.round(bwid / 0.28));
+      for (let k = 0; k <= n; k++) box(u - bwid / 2 + (bwid * k) / n, y0 + 0.62, FV + 1.36, 0.05, 0.9, 0.05, acc);
+      for (const s of [-1, 1]) box(u + (s * bwid) / 2, y0 + 0.62, FV + 0.72, 0.05, 0.9, 1.3, acc);
+    } else {
+      box(u, y0 + 1.12, FV + 1.36, bwid, 0.08, 0.08, mul(acc, 0.8));
+      box(u, y0 + 0.62, FV + 1.36, bwid - 0.05, 0.85, 0.03, rgb(0x5d8fb5));
+    }
+  };
+
+  // ground floor
+  plan.ground.forEach((part, b) => {
+    const u = ub(b);
+    if (part === 'door') doorAt(u, l.y);
+    else if (part === 'shop') shopAt(u, l.y, b);
+    else windowAt(u, l.y, b + 11, plan.windowStyle);
+  });
+  // shop sign across the whole frontage
+  if (!plan.house && plan.ground.includes('shop')) box(0, l.y + 3.25, FV + 0.14, l.w - 0.7, 0.72, 0.26, rgb(plan.sign));
+  // upper floors
+  plan.upper.forEach((row, fi) => {
+    const y0 = l.y + ground + fi * floorH;
+    row.forEach((part, b) => {
+      const u = ub(b);
+      if (part === 'window') windowAt(u, y0, fi * 13 + b, plan.windowStyle);
+      else if (part === 'balcony') balconyAt(u, y0, b + fi);
+    });
+    if (plan.cornice === 1) box(0, y0 - 0.06, FV + 0.1, l.w + 0.1, 0.16, 0.24, trimCol);
+  });
+  // corner pilasters and the top cornice
+  if (detail >= 1) for (const s of [-1, 1]) box(s * (hw - 0.17), (l.y + top) / 2, FV + 0.07, 0.34, top - l.y, 0.14, trimCol);
+  box(0, top - 0.06, FV + 0.14, l.w + 0.5, plan.cornice === 0 ? 0.14 : 0.3, 0.45, trimCol);
 }
 
 /* ---------------------------------------------------------------------------------------------------------- terrain */

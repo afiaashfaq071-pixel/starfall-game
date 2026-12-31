@@ -33,7 +33,8 @@ test('ENV approved maps: Karachi and Lahore clear, Murree rain, Kashmir snow, wi
   ok(getMap('murree').sky.ridge !== undefined && getMap('kashmir').sky.ridge !== undefined, 'mountain backdrops');
   ok(getMap('karachi').sky.ridge === undefined && getMap('lahore').sky.ridge === undefined, 'sunny maps have no mountains');
   // Murree is overcast and short-sighted; Kashmir stays readable; sunny maps see far.
-  ok(getMap('murree').sky.fogFar < getMap('kashmir').sky.fogFar && getMap('kashmir').sky.fogFar < getMap('karachi').sky.fogFar, 'visibility ordering');
+  // deliberate change (user request: no fog in front of the car in Murree): Murree now sees a little further than Kashmir, still less than the sunny maps
+  ok(getMap('murree').sky.fogFar < getMap('karachi').sky.fogFar && getMap('kashmir').sky.fogFar < getMap('karachi').sky.fogFar, 'visibility ordering');
   ok(getMap('murree').weather.cloudCover > getMap('karachi').weather.cloudCover, 'cloud cover');
   ok(getMap('murree').lighting.sun.intensity < getMap('karachi').lighting.sun.intensity, 'overcast light is dimmer');
 });

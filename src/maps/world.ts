@@ -53,7 +53,7 @@ export interface EnvironmentStats {
 /** Per-frame animation of a map's sky, clouds and weather. Created and owned by the map. */
 export interface MapEnvironmentRuntime {
   /** Move the sky with the camera and advance weather. Must not allocate. */
-  update(dtSec: number, camX: number, camY: number, camZ: number): void;
+  update(dtSec: number, camX: number, camY: number, camZ: number, car?: { x: number; z: number; psi: number; u: number }): void;
   describe(): EnvironmentStats;
 }
 

@@ -1,6 +1,8 @@
 import { MURREE_SPAWN, murreeNetwork } from '../../game/murree-map';
+import { Traffic } from '../../game/traffic';
 import type { VehicleState } from '../../game/vehicle';
 import { buildEnvironment } from '../../render/environment-build';
+import { buildTraffic } from '../../render/traffic-view';
 import { buildMurreeScene } from '../../render/scene-murree';
 import type { MapContent } from '../runtime';
 import { newGroundSample, type CollisionWorld, type EnvironmentStats, type GroundQuery, type MapEnvironmentRuntime } from '../world';
@@ -18,10 +20,12 @@ const content: MapContent = {
     const scene = buildMurreeScene(ctx);
     const base = buildEnvironment(ctx);
     scene.prime(MURREE_SPAWN.x, MURREE_SPAWN.z);
+    const traffic = buildTraffic(ctx, new Traffic(net.roads[0], 5, ctx.quality.textureMaxSize >= 1024 ? 10 : ctx.quality.textureMaxSize >= 512 ? 8 : 6), ctx.quality.textureMaxSize >= 512 ? 300 : 220);
     const environment: MapEnvironmentRuntime = {
-      update(dt, cx, cy, cz) {
+      update(dt, cx, cy, cz, car) {
         base?.update(dt, cx, cy, cz);
         scene.update(cx, cz);
+        traffic.update(Math.min(dt, 0.1), cx, cz, car);
       },
       describe: () => base?.describe() ?? NO_ENV,
     };
@@ -36,8 +40,10 @@ const content: MapContent = {
       resolveVehicle: (s: VehicleState) => net.collide(s),
     };
     (globalThis as { __murreeStats?: () => unknown }).__murreeStats = scene.stats;
+    (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic = traffic;
     ctx.resources.cleanup(() => {
       delete (globalThis as { __murreeStats?: () => unknown }).__murreeStats;
+      delete (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic;
     });
     return { spawn: { ...MURREE_SPAWN }, ground, collision, environment };
   },

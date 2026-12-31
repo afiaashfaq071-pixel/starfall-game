@@ -4,6 +4,8 @@ import { CAMERA_MODES, CameraRig, nextCameraMode, type CameraMode } from '../gam
 import type { Effects } from '../game/effects';
 import { EffectsView } from './effects-view';
 import type { VehicleState } from '../game/vehicle';
+import { BodySuspension } from '../game/suspension';
+import { setClearCoatEnvironment } from './clearcoat';
 import { CarView, GAMEPLAY_CAR_SCALE } from './car-view';
 import { GTR_TYRE_RADIUS, gtrUrlFor, loadGtr } from './gtr-model';
 import type { SceneHost } from '../maps/runtime';
@@ -35,6 +37,7 @@ export class RenderView {
   private readonly ambient = new AmbientLight(0xffffff, 1.05);
   private readonly sun = new DirectionalLight(0xffffff, 0.9);
   private readonly car = new CarView();
+  private readonly body = new BodySuspension();
   private carWanted = false;
   private roll = 0;
   private carSeq = 0;
@@ -177,6 +180,7 @@ export class RenderView {
       this.camera.near = rs.cameraNear;
       this.camera.updateProjectionMatrix();
     }
+    setClearCoatEnvironment({ sunDir: this.sunDir, sunColor: lighting.sun.color, sunIntensity: lighting.sun.intensity, horizon: sky.skyColor, zenith: sky.zenithColor, ground: sky.fogColor });
     this.applyShadows(rs);
     this.placeSun(0, 0);
   }
@@ -245,6 +249,8 @@ export class RenderView {
     this.menu = new MenuStage(this.scene, this.tier.name);
     this.car.setBrake(false);
     this.car.setCabinView(false); // the showroom never shows the cockpit's cleared windscreen
+    this.body.reset();
+    this.car.setBody(0, 0, 0);
     this.car.setScale(1); // the showroom shows the car at its true size; the garage gets its size from the camera framing
     this.orbit.reset();
     if (this.fxView) this.fxView.setSuspended(true);
@@ -265,6 +271,8 @@ export class RenderView {
     this.camera.updateProjectionMatrix();
     this.car.setScale(GAMEPLAY_CAR_SCALE);
     this.car.set(0, 0, 0, 0);
+    this.body.reset();
+    this.car.setBody(0, 0, 0);
   }
 
   /**
@@ -426,6 +434,10 @@ export class RenderView {
       this.roll = (this.roll + (u * dtF) / (GTR_TYRE_RADIUS * this.car.visualScale)) % (2 * Math.PI);
       this.car.setRoll(this.roll);
     }
+    if (animate) {
+      this.body.update(dtF, u, prev.r + (cur.r - prev.r) * alpha, gy);
+      this.car.setBody(this.body.roll, this.body.pitch, this.body.heave);
+    }
     this.car.setBrake(braking);
 
     const rig = this.rig;
@@ -452,7 +464,7 @@ export class RenderView {
       this.camera.updateProjectionMatrix();
     }
     this.fxView?.update(this.camera);
-    this.mapEnv?.update(frameMs / 1000, this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    this.mapEnv?.update(frameMs / 1000, this.camera.position.x, this.camera.position.y, this.camera.position.z, { x, z, psi, u: cur.u });
     this.carY = gy;
     if (this.shadowOn) this.placeSun(x, z);
     this.lastPrev = prev;

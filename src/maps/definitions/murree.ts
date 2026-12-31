@@ -15,16 +15,16 @@ export const murree: MapDefinition = {
   weather: { kind: 'rain', decision: 'confirmed', intensity: 0.4, cloudCover: 0.9 },
   // Overcast grey sky, soft cool light, short visibility, green hills behind, wet dark ground.
   lighting: {
-    ambient: { color: 0xdbe3ea, intensity: 1.15 },
-    sun: { color: 0xc3cdd8, intensity: 0.4, position: [2, 9, 3] },
+    ambient: { color: 0xe4eaf0, intensity: 1.45 },
+    sun: { color: 0xe3e8ee, intensity: 1.0, position: [2, 9, 3] },
     provisional: false,
   },
   sky: {
     skyColor: 0x8d979e,
     zenithColor: 0x4f5963,
     fogColor: 0x8d979e,
-    fogNear: 22,
-    fogFar: 165,
+    fogNear: 85,
+    fogFar: 270,
     cloudColor: 0x9aa3ab,
     ridge: { nearColor: 0x3f5f3d, farColor: 0x7f9684, heightM: 95 },
   },

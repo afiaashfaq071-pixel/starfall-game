@@ -1,4 +1,5 @@
 import { BOUNCE } from './arena';
+import { planBuilding, type BuildingPlan } from './building-kit';
 import { rng } from './test-road';
 import type { VehicleState } from './vehicle';
 
@@ -36,8 +37,8 @@ export const TOWN_SHOULDER = 3;
 export const BRIDGE_SHOULDER = 0.7;
 export const TUNNEL_SHOULDER = 0.9;
 /** Clear height of a tunnel above the road at the crown, and how far the hill stands above the road over it. */
-export const TUNNEL_HEIGHT = 6.4;
-export const TUNNEL_HILL = 11;
+export const TUNNEL_HEIGHT = 8.6;
+export const TUNNEL_HILL = 12.5;
 export const BRIDGE_DEPTH = 14;
 /** Flat building terrace behind the footway in town. */
 export const TOWN_PLATEAU = 16;
@@ -83,7 +84,7 @@ const SPECS: RoadSpec[] = [
   {
     id: 'main',
     kind: 'main',
-    widths: [[0, 12], [1090, 12], [1160, 10.5], [1700, 10.5], [1790, 10], [3300, 10]],
+    widths: [[0, 23], [1090, 23], [1160, 20], [1700, 20], [1790, 19], [3300, 19]],
     start: { x: 0, z: -40, y: 0, psi: 0 },
     g0: 0.01,
     area: 'approach',
@@ -109,23 +110,23 @@ const SPECS: RoadSpec[] = [
     ],
   },
   // Town: crossroads (left and right arms of Church Road) and a T junction (Hotel Lane)
-  { id: 'church-left', kind: 'street', widths: [[0, 9]], start: { parent: 'main', s: 1385, side: 1 }, area: 'town', cmds: [S(80), T(40, 45), S(70)] },
-  { id: 'church-right', kind: 'street', widths: [[0, 9]], start: { parent: 'main', s: 1385, side: -1 }, area: 'town', cmds: [S(100), T(-30, 50), S(50)] },
-  { id: 'hotel-lane', kind: 'street', widths: [[0, 8.5]], start: { parent: 'main', s: 1560, side: 1 }, area: 'town', cmds: [S(90), T(-55, 35), S(70)] },
+  { id: 'church-left', kind: 'street', widths: [[0, 17]], start: { parent: 'main', s: 1385, side: 1 }, area: 'town', cmds: [S(80), T(40, 45), S(70)] },
+  { id: 'church-right', kind: 'street', widths: [[0, 17]], start: { parent: 'main', s: 1385, side: -1 }, area: 'town', cmds: [S(100), T(-30, 50), S(50)] },
+  { id: 'hotel-lane', kind: 'street', widths: [[0, 16]], start: { parent: 'main', s: 1560, side: 1 }, area: 'town', cmds: [S(90), T(-55, 35), S(70)] },
   // Approach lay-by (tea stall) and a forest logging track
-  { id: 'layby', kind: 'lane', widths: [[0, 8.5]], start: { parent: 'main', s: 330, side: -1 }, area: 'approach', cmds: [S(60)] },
-  { id: 'logging-track', kind: 'lane', widths: [[0, 8]], start: { parent: 'main', s: 2330, side: 1 }, area: 'forest', cmds: [S(70, 0.03), T(-50, 30, 0.04), S(60)] },
+  { id: 'layby', kind: 'lane', widths: [[0, 16]], start: { parent: 'main', s: 330, side: -1 }, area: 'approach', cmds: [S(60)] },
+  { id: 'logging-track', kind: 'lane', widths: [[0, 15]], start: { parent: 'main', s: 2330, side: 1 }, area: 'forest', cmds: [S(70, 0.03), T(-50, 30, 0.04), S(60)] },
   // D. Viewpoint: scenic exit road continuing from the end of the main road, ending in a wide stopping area
   {
     id: 'view-road',
     kind: 'view',
-    widths: [[0, 9]],
+    widths: [[0, 17]],
     start: { parent: 'main', s: -1, side: 0 },
     area: 'viewpoint',
     cmds: [S(80, 0.02), T(35, 60, 0.0), S(110, -0.01), T(-30, 80, 0.0), S(60, 0.0)],
     endOpen: true,
   },
-  { id: 'view-pad', kind: 'pad', widths: [[0, 9], [8, 30]], start: { parent: 'view-road', s: -1, side: 0 }, area: 'viewpoint', cmds: [S(46, 0)] },
+  { id: 'view-pad', kind: 'pad', widths: [[0, 17], [8, 34]], start: { parent: 'view-road', s: -1, side: 0 }, area: 'viewpoint', cmds: [S(46, 0)] },
 ];
 
 export interface RoadPoint {
@@ -349,6 +350,8 @@ export interface Lot {
   hasBalcony: boolean;
   roadId: string;
   side: number;
+  /** The modular parts this building is made of (see building-kit). */
+  plan: BuildingPlan;
 }
 
 export interface Sign {
@@ -383,10 +386,6 @@ export interface Hazard {
   s: number;
 }
 
-const WALL_COLOURS = [0xd9d2c3, 0xc9c1b0, 0xe6e0d2, 0xb8c4c2, 0xd6bfae, 0xcfd6d9, 0xe3d3a8, 0xbcc7b0];
-const ROOF_COLOURS = [0x8a959a, 0x9aa3a8, 0x3f7a4a, 0x7a3b2e, 0x4c6a86, 0x8a959a];
-const BALCONY_COLOURS = [0xb3262b, 0xf1f1ee, 0x2f6fb0, 0xb3262b, 0xf1f1ee, 0x1c8a8a];
-const SIGN_COLOURS = [0xf5f1e8, 0xf0c419, 0xc83030, 0x2a8a4c, 0x2f6fb0, 0xff8a1f];
 
 class Network {
   readonly roads: Road[] = [];
@@ -693,6 +692,7 @@ class Network {
       const r = rng(0x4d55 + road.index * 7919);
       for (const side of [1, -1] as const) {
         let s = 0;
+        let prevPlan: BuildingPlan | null = null;
         while (s < road.length) {
           const p0 = pointAt(road, s);
           if (p0.area !== 'town' || s < 10) {
@@ -709,20 +709,22 @@ class Network {
           const d = 9 + r() * 5;
           const faceFromRoad = mid.psi - (side * Math.PI) / 2; // the front faces back towards the centreline
           const off = mid.hw + mid.sh + 0.45 + d / 2;
+          const plan = planBuilding(r, w - gap, prevPlan, road.kind === 'main' ? { floorsMin: 3, floorsMax: 6 } : { floorsMin: 2, floorsMax: 4 });
           const lot: Lot = {
+            plan,
             x: mid.x + side * Math.cos(mid.psi) * off,
             z: mid.z - side * Math.sin(mid.psi) * off,
             psi: faceFromRoad,
             w: w - gap,
             d,
-            floors: road.kind === 'main' ? 3 + Math.floor(r() * 4) : 2 + Math.floor(r() * 3),
+            floors: plan.floors,
             y: mid.y,
-            roof: (r() < 0.5 ? 0 : r() < 0.7 ? 1 : 2) as 0 | 1 | 2,
-            roofColour: ROOF_COLOURS[Math.floor(r() * ROOF_COLOURS.length)],
-            wallColour: WALL_COLOURS[Math.floor(r() * WALL_COLOURS.length)],
-            balconyColour: BALCONY_COLOURS[Math.floor(r() * BALCONY_COLOURS.length)],
-            signColour: SIGN_COLOURS[Math.floor(r() * SIGN_COLOURS.length)],
-            hasBalcony: r() < 0.7,
+            roof: plan.roof,
+            roofColour: plan.roofColour,
+            wallColour: plan.wall,
+            balconyColour: plan.accent,
+            signColour: plan.sign,
+            hasBalcony: plan.upper.some((row) => row.includes('balcony')),
             roadId: road.id,
             side,
           };
@@ -737,6 +739,7 @@ class Network {
           }
           if (!ok) continue;
           this.lots.push(lot);
+          prevPlan = plan;
           const key = this.cellKey(Math.floor(lot.x / 32), Math.floor(lot.z / 32));
           let c = this.lotCells.get(key);
           if (!c) this.lotCells.set(key, (c = []));
@@ -758,19 +761,23 @@ class Network {
       const x = p.x + side * Math.cos(p.psi) * off + (r() - 0.5) * 10;
       const z = p.z - side * Math.sin(p.psi) * off + (r() - 0.5) * 10;
       const y = this.terrainHeight(x, z);
+      const hw = 7 + r() * 5;
+      const plan = planBuilding(r, hw, null, { floorsMin: 1, floorsMax: 2, house: true });
+      plan.roof = 1;
       const lot: Lot = {
+        plan,
         x,
         z,
         psi: p.psi - (side * Math.PI) / 2 + (r() - 0.5) * 0.5,
-        w: 7 + r() * 5,
+        w: hw,
         d: 6 + r() * 4,
-        floors: 1 + Math.floor(r() * 2),
+        floors: plan.floors,
         y,
         roof: 1,
-        roofColour: ROOF_COLOURS[Math.floor(r() * ROOF_COLOURS.length)],
-        wallColour: WALL_COLOURS[Math.floor(r() * WALL_COLOURS.length)],
-        balconyColour: BALCONY_COLOURS[Math.floor(r() * BALCONY_COLOURS.length)],
-        signColour: SIGN_COLOURS[0],
+        roofColour: plan.roofColour,
+        wallColour: plan.wall,
+        balconyColour: plan.accent,
+        signColour: plan.sign,
         hasBalcony: false,
         roadId: 'main',
         side,
@@ -780,6 +787,28 @@ class Network {
       if (this.corridorDistance(x, z) < 14) continue;
       this.houses.push(lot);
     }
+  }
+
+  /** The building whose footprint contains a point (not `skip`), or null. */
+  lotAt(x: number, z: number, skip?: Lot): Lot | null {
+    const cx = Math.floor(x / 32);
+    const cz = Math.floor(z / 32);
+    for (let a = cx - 1; a <= cx + 1; a++) {
+      for (let b = cz - 1; b <= cz + 1; b++) {
+        const list = this.lotCells.get(this.cellKey(a, b));
+        if (!list) continue;
+        for (const i of list) {
+          const l = this.lots[i];
+          if (l === skip) continue;
+          const dx = x - l.x;
+          const dz = z - l.z;
+          const along = dx * Math.cos(l.psi) - dz * Math.sin(l.psi);
+          const front = dx * Math.sin(l.psi) + dz * Math.cos(l.psi);
+          if (Math.abs(along) < l.w / 2 && Math.abs(front) < l.d / 2) return l;
+        }
+      }
+    }
+    return null;
   }
 
   /** Distance to the nearest road edge (corridor limit), negative inside. */

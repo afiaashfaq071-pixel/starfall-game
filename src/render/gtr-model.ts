@@ -1,3 +1,4 @@
+import { applyClearCoat } from './clearcoat';
 import { BoxGeometry, Box3, Color, CylinderGeometry, RingGeometry, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial as StdMat, type BufferAttribute, type Material, type MeshStandardMaterial, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -43,6 +44,10 @@ export class GtrModel {
   private readonly paint: Material[];
   /** The four wheels' roll pivots: FL, FR, RL, RR. Rotate about local Z (the axle) to roll. */
   private readonly rollPivots: Object3D[];
+  /** The two rear wheel pivots (the front wheels hang under the steer pivots). Together with steerPivots these carry all four wheels. */
+  get rearWheelPivots(): Object3D[] {
+    return [this.rollPivots[2], this.rollPivots[3]];
+  }
   private readonly tailStrip: Std | undefined;
   private readonly tailLens: Std | undefined;
   private readonly tailCover: Std | undefined;
@@ -72,7 +77,11 @@ export class GtrModel {
       if (m.name.endsWith('_Spokes')) return;
       const mat = m.material as Material;
       m.castShadow = !mat.transparent; // same as the placeholder: the body and wheels cast sun shadows (when the tier has them)
-      if (mat.name === 'CarPaint' && !this.paint.includes(mat)) this.paint.push(mat);
+      if (mat.name === 'CarPaint' && !this.paint.includes(mat)) {
+        this.paint.push(mat);
+        const ps = std(mat);
+        if (ps) applyClearCoat(ps);
+      }
       const sm = std(mat);
       if (sm) seen.set(sm.name, sm);
       if (/^Wheel_(FL|FR|RL|RR)$/.test(m.name)) {
