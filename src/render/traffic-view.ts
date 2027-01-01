@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, Instan
 import { Traffic, type CarKind } from '../game/traffic';
 import type { BuildContext } from '../maps/runtime';
 import { addOwned } from './map-build';
+import { addMover } from './motion-blur';
 import { applyGlow, GLOW_OFF } from './night-lights';
 
 /** Flat-shaded box parts for a simple low-poly car; vertex colours are multiplied by the per-car colour (white parts take the paint). */
@@ -98,6 +99,9 @@ export function buildTraffic(ctx: BuildContext, traffic: Traffic, drawDistance: 
   const tint = new Color();
   const r2 = drawDistance * drawDistance;
   let count = 0;
+  // last frame's position of every car, so motion blur knows how far each one moved
+  const last = new Float32Array(traffic.cars.length * 3);
+  let haveLast = false;
   return {
     traffic,
     drawn: () => count,
@@ -112,6 +116,16 @@ export function buildTraffic(ctx: BuildContext, traffic: Traffic, drawDistance: 
           if (c.parked) continue;
           const dx = c.x - camX;
           const dz = c.z - camZ;
+          const near = dx * dx + dz * dz <= 90 * 90;
+          if (near) {
+            const mx = c.x - last[ci * 3], my = c.y - last[ci * 3 + 1], mz = c.z - last[ci * 3 + 2];
+            const ok = haveLast && mx * mx + my * my + mz * mz < 25;
+            addMover({
+              x: c.x, y: c.y + (kind === 0 ? 0.85 : 1.55), z: c.z, psi: c.psi,
+              hx: kind === 0 ? 1.05 : 1.25, hy: kind === 0 ? 0.9 : 1.6, hz: kind === 0 ? 2.5 : 4,
+              dx: ok ? mx : 0, dy: ok ? my : 0, dz: ok ? mz : 0, blur: 1,
+            });
+          }
           if (dx * dx + dz * dz > r2) continue;
           e.set(-c.pitch, c.psi, 0);
           q.setFromEuler(e);
@@ -125,6 +139,12 @@ export function buildTraffic(ctx: BuildContext, traffic: Traffic, drawDistance: 
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         count += n;
       }
+      traffic.cars.forEach((c, i) => {
+        last[i * 3] = c.x;
+        last[i * 3 + 1] = c.y;
+        last[i * 3 + 2] = c.z;
+      });
+      haveLast = true;
     },
   };
 }

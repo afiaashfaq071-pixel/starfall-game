@@ -31,6 +31,7 @@ import {
   type Sign,
   type TreeSpec,
 } from '../game/murree-map';
+import { applyWetRoad } from './wet-road';
 import { applyGlow, GLOW_OFF, hash01 } from './night-lights';
 import { bounceTint } from '../game/bounce-light';
 import type { BuildContext } from '../maps/runtime';
@@ -256,16 +257,6 @@ function facadeTexture(px: number): CanvasTexture {
   return t;
 }
 
-function wetSheen(mat: MeshLambertMaterial, colour: number, strength: number): void {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uSheen = { value: new Color(colour).multiplyScalar(strength) };
-    sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', 'uniform vec3 uSheen;\nvoid main() {')
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.rgb += uSheen * pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 3.0);');
-  };
-  mat.customProgramCacheKey = () => 'murree-wet-sheen';
-}
-
 interface Mats {
   terrain: MeshLambertMaterial;
   road: MeshLambertMaterial;
@@ -384,7 +375,7 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
     terrain: res.shared('murree.terrain', () => new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })),
     road: res.shared('murree.road', () => {
       const m = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      if (glossy) wetSheen(m, 0xb8c4cf, 0.5);
+      if (glossy) applyWetRoad(m, ctx.quality.environmentEffects !== 'minimal');
       return m;
     }),
     paint: res.shared('murree.paint', () => new MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),

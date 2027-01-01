@@ -1,5 +1,6 @@
 import { AmbientLight, Color, DirectionalLight, Fog, Material, Mesh, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
 import { nightLevel } from './night-lights';
+import { WetRoad, type WetMode } from './wet-road';
 import { timeOfDayLook, wrapHours, type DayBase } from '../game/time-of-day';
 import type { QualityTier } from '../quality';
 import { CAMERA_MODES, CameraRig, nextCameraMode, type CameraMode } from '../game/camera-rig';
@@ -13,6 +14,7 @@ import { GTR_TYRE_RADIUS, gtrUrlFor, loadGtr } from './gtr-model';
 import type { SceneHost } from '../maps/runtime';
 import { tierQuality, type EffectiveQuality } from '../maps/map-quality';
 import type { MapDefinition } from '../maps/types';
+import { addMover, movers } from './motion-blur';
 import { newGroundSample, type GroundQuery, type MapEnvironmentRuntime } from '../maps/world';
 import { renderSettings, type RenderSettings } from './render-settings';
 import { MenuOrbit } from './menu-orbit';
@@ -47,6 +49,7 @@ export class RenderView {
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
   private mapEnv: MapEnvironmentRuntime | null = null;
+  private readonly wet: WetRoad;
   // Time of day: null keeps the map's own look. Otherwise one number (hours) drives sun, shadows, light colour and sky.
   private dayBase: DayBase | null = null;
   private baseSunDir: [number, number, number] = [2, 9, 3];
@@ -84,6 +87,7 @@ export class RenderView {
   ) {
     // antialias is off on Low: it costs fill rate and the target is 30 FPS.
     this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.wet = new WetRoad(this.renderer);
     host.append(this.renderer.domElement);
 
     // Sky, fog and lights are set per map by applyEnvironment(); these are only the pre-load defaults.
@@ -123,6 +127,10 @@ export class RenderView {
 
   setMapEnvironment(env: MapEnvironmentRuntime | null): void {
     this.mapEnv = env;
+    if (!env) {
+      this.wet.configure('off', 0);
+      this.wet.setMotion(0);
+    }
     this.todApplied = -1;
     this.applyTimeOfDay();
   }
@@ -171,7 +179,7 @@ export class RenderView {
   }
 
   /** Apply a map's sky, fog, lighting, draw distance and shadows. Mutates existing objects, so nothing is allocated per frame. */
-  applyEnvironment(def: Pick<MapDefinition, 'sky' | 'lighting'> & { weather?: MapDefinition['weather'] }, quality: EffectiveQuality): void {
+  applyEnvironment(def: Pick<MapDefinition, 'sky' | 'lighting'> & { weather?: MapDefinition['weather']; ground?: MapDefinition['ground'] }, quality: EffectiveQuality): void {
     const { sky, lighting } = def;
     const rs = renderSettings(def, quality);
     this.settings = rs;
@@ -205,6 +213,12 @@ export class RenderView {
     };
     this.baseSunDir = [...lighting.sun.position];
     this.todApplied = -1;
+    // wet road: off on Low, a darker road with sky reflections never needs a render target; Medium and High add the screen-space march
+    const mode: WetMode = quality.environmentEffects === 'minimal' ? 'off' : quality.environmentEffects === 'standard' ? 'lite' : 'full';
+    this.wet.configure(mode, def.ground?.wetness ?? 0);
+    // motion blur shares the render target: off on Low, 6 taps on Medium, 10 on High (?motionblur=0 switches it off)
+    const blurOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('motionblur') === '0';
+    this.wet.setMotion(blurOff ? 0 : quality.environmentEffects === 'minimal' ? 0 : quality.environmentEffects === 'standard' ? 6 : 10);
     this.applyTimeOfDay();
     this.placeSun(0, 0);
   }
@@ -251,6 +265,9 @@ export class RenderView {
     });
     nightLevel.value = this.tod === null ? 0 : look.lamps;
     this.mapEnv?.setLook?.(look);
+    // reflections of whatever is off screen take the sky's colours (linear, as the shader works in linear)
+    const lin = (c: number): number => Math.pow(c, 2.2);
+    this.wet.setSky([lin(look.horizon[0]), lin(look.horizon[1]), lin(look.horizon[2])], [lin(look.zenith[0]), lin(look.zenith[1]), lin(look.zenith[2])]);
   }
 
   private applyShadows(rs: RenderSettings): void {
@@ -479,6 +496,7 @@ export class RenderView {
 
   /** Draw the car interpolated between the previous and current physics states. */
   draw(prev: VehicleState, cur: VehicleState, alpha: number, frameMs: number, braking = false, animate = true): void {
+    movers.length = 0;
     const x = prev.x + (cur.x - prev.x) * alpha;
     const z = prev.z + (cur.z - prev.z) * alpha;
     let dpsi = cur.psi - prev.psi;
@@ -543,6 +561,23 @@ export class RenderView {
     this.lastPrev = prev;
     this.lastCur = cur;
     this.lastAlpha = alpha;
-    this.renderer.render(this.scene, this.camera);
+    if (this.wet.motionTaps > 0) {
+      // the player's car travels with the camera, so it is kept sharp (blur 0) while everything around it streaks
+      const jump = this.haveMoverPos && (x - this.mvX) ** 2 + (z - this.mvZ) ** 2 < 25;
+      addMover({
+        x, y: gy + 0.7, z, psi, hx: 1.05, hy: 0.85, hz: 2.6,
+        dx: jump ? x - this.mvX : 0, dy: jump ? gy - this.mvY : 0, dz: jump ? z - this.mvZ : 0, blur: 0,
+      });
+    }
+    this.mvX = x;
+    this.mvY = gy;
+    this.mvZ = z;
+    this.haveMoverPos = true;
+    this.wet.render(this.scene, this.camera, frameMs / 1000);
   }
+
+  private mvX = 0;
+  private mvY = 0;
+  private mvZ = 0;
+  private haveMoverPos = false;
 }

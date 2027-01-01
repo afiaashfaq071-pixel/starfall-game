@@ -55,6 +55,21 @@ const SPOTS = JSON.parse(process.env.SPOTS || '[]');
   const end = await page.evaluate(() => window.gripline.mapInfo());
   check('unload disposes the map', end.map === null && end.tracked === 0 && end.geometries <= 40, `geometries ${end.geometries}`);
   check('no console errors', errs.filter((e) => !/GL Driver|ReadPixels/.test(e)).length === 0, JSON.stringify(errs.slice(0, 3)));
+  // wet road: Low leaves the road alone, Medium and High turn on the screen-space reflections without shader errors
+  for (const [q, mode] of [['low', 'off'], ['medium', 'lite'], ['high', 'full']]) {
+    const p2 = await ctx.newPage();
+    const e2 = [];
+    p2.on('console', (m) => { if (m.type() === 'error' && !/GL Driver|ReadPixels/.test(m.text())) e2.push(m.text().slice(0, 200)); });
+    await p2.goto(URL + `?touch=1&map=murree&quality=${q}`);
+    await p2.waitForFunction(() => window.gripline && window.gripline.mapInfo().state === 'ready', null, { timeout: 90000 });
+    await p2.waitForTimeout(2500);
+    const wm = await p2.evaluate(() => window.__view.wet.currentMode);
+    check(`wet road mode on ${q} is ${mode}`, wm === mode, wm);
+    const mt = await p2.evaluate(() => window.__view.wet.motionTaps);
+    check(`motion blur taps on ${q}`, mt === (q === 'low' ? 0 : q === 'medium' ? 6 : 10), mt);
+    check(`no shader or console errors on ${q}`, e2.length === 0, JSON.stringify(e2.slice(0, 2)));
+    await p2.close();
+  }
   console.log(`murree-browser: ${pass} passed, ${fail} failed`);
   await browser.close();
   process.exit(fail ? 1 : 0);
