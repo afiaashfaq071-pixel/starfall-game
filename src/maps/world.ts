@@ -1,4 +1,5 @@
 import { collideWalls } from '../game/arena';
+import type { DayLook } from '../game/time-of-day';
 import type { VehicleState } from '../game/vehicle';
 import type { SpawnPoint } from './types';
 
@@ -55,6 +56,8 @@ export interface MapEnvironmentRuntime {
   /** Move the sky with the camera and advance weather. Must not allocate. */
   update(dtSec: number, camX: number, camY: number, camZ: number, car?: { x: number; z: number; psi: number; u: number }): void;
   describe(): EnvironmentStats;
+  /** Recolour the sky, ridges and clouds for the time of day (called only when the time changes). */
+  setLook?(look: DayLook): void;
 }
 
 /** What a loaded map gives the game. */

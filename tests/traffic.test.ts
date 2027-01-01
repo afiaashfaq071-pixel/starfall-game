@@ -3,7 +3,7 @@ import { Traffic, sampleLane, type LaneSample } from '../src/game/traffic';
 import { inBand, note, ok, run, test } from './harness';
 
 const net = murreeNetwork();
-const main = net.roads[0];
+const main = net.roadById('route-b');
 
 test('TRF lanes are smooth curves that stay inside their own half of the road', () => {
   const t = new Traffic(main);

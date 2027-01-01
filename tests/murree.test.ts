@@ -3,7 +3,7 @@ import { distinctNeighbours } from '../src/game/building-kit';
 import { Game, type GameInput } from '../src/game/game';
 import { BOUNCE } from '../src/game/arena';
 import {
-  BRIDGE_DEPTH,
+  RIVER_BELOW_DECK,
   CORRIDOR_CAR_RADIUS,
   MAX_GRADE,
   MURREE_SPAWN,
@@ -21,34 +21,41 @@ import { DEFAULT_PARAMS } from '../src/game/params';
 import { inBand, note, ok, run, test } from './harness';
 
 const net = murreeNetwork();
-const main = net.roads[0];
+const start = net.roadById('start');
+const routeA = net.roadById('route-a');
+const routeB = net.roadById('route-b');
+const finishRun = net.roadById('finish-run');
+const main = routeB;
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ------------------------------------------------------------------------------------------------ road system */
-test('MUR the network has the four areas, eight roads, and is deterministic', () => {
-  ok(net.roads.length === 8, `roads ${net.roads.length}`);
+test('MUR the network follows the sketch: start, Route A, Route B, finish run; about 20 km; deterministic', () => {
+  ok(net.roads.length === 4, `roads ${net.roads.length}`);
+  ok(['start', 'route-a', 'route-b', 'finish-run'].every((id) => net.roads.some((r) => r.id === id)), 'road ids');
   const areas = new Set(net.roads.flatMap((r) => r.pts.map((p) => p.area)));
-  ok(['approach', 'town', 'forest', 'viewpoint'].every((a) => areas.has(a as never)), [...areas].join());
+  ok(['approach', 'town', 'forest'].every((a) => areas.has(a as never)), [...areas].join());
   ok(murreeNetwork() === net, 'cached');
-  note(`    total centreline ${net.totalLength().toFixed(0)} m, main road ${main.length.toFixed(0)} m`);
-  ok(net.totalLength() > 4000, 'at least 4 km of road');
+  note(`    total centreline ${net.totalLength().toFixed(0)} m: start ${start.length.toFixed(0)}, A ${routeA.length.toFixed(0)}, B ${routeB.length.toFixed(0)}`);
+  inBand('total road length m (sketch says about 20 km)', net.totalLength(), 18500, 20500);
+  ok(routeA.length > routeB.length, 'the hill road is the longer one');
 });
 
-test('MUR roads are connected: every side road starts on its parent at the parent height', () => {
-  for (const r of net.roads) {
-    if (!r.parent) continue;
-    const par = net.roadById(r.parent.road);
-    const a = pointAt(par, r.parent.s);
+test('MUR roads are connected: both routes leave the start road at its end and meet at the same finish point', () => {
+  const e = start.pts[start.pts.length - 1];
+  for (const r of [routeA, routeB]) {
+    ok(r.parent?.road === 'start', `${r.id} parent`);
     const f = r.pts[0];
-    ok(Math.abs(f.y - a.y) < 0.01, `${r.id}: height step ${f.y - a.y}`);
-    const d = Math.hypot(f.x - a.x, f.z - a.z);
-    const want = r.parent.side === 0 ? 0 : a.hw + 0.05;
-    ok(Math.abs(d - want) < 0.05, `${r.id}: start ${d} from parent centre, want ${want}`);
+    ok(Math.hypot(f.x - e.x, f.z - e.z) < 0.05 && Math.abs(f.y - e.y) < 0.01, `${r.id} starts on the start road`);
+    ok(r.endOpen, `${r.id} open end`);
   }
-  const vr = net.roadById('view-road');
-  const end = main.pts[main.pts.length - 1];
-  ok(Math.hypot(vr.pts[0].x - end.x, vr.pts[0].z - end.z) < 1e-6, 'view road continues from main');
-  ok(main.endOpen && vr.endOpen, 'open ends have no end barrier');
+  const a = routeA.pts[routeA.pts.length - 1];
+  const b = routeB.pts[routeB.pts.length - 1];
+  ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.5 && Math.abs(a.y - b.y) < 0.05, 'routes meet at one point');
+  const f = finishRun.pts[0];
+  ok(Math.hypot(f.x - b.x, f.z - b.z) < 1e-6, 'finish run continues from the finish');
+  const pr = newProj();
+  ok(net.project(MURREE_SPAWN.x, MURREE_SPAWN.z, pr) && net.roads[pr.road].id === 'start' && pr.excess < -5, 'spawn is on the start road');
+  ok(Math.abs(wrap(pr.psi - MURREE_SPAWN.psi)) < 0.05, 'spawn faces along the road');
 });
 
 test('MUR smooth curves: heading changes gradually, radius at least 20 m, no kinks', () => {
@@ -74,100 +81,84 @@ test('MUR smooth curves: heading changes gradually, radius at least 20 m, no kin
 test('MUR elevation is continuous and within the grade limit; uphill and downhill both exist', () => {
   let maxG = 0;
   let maxStep = 0;
-  let up = 0;
-  let down = 0;
   for (const r of net.roads) {
     for (let i = 1; i < r.pts.length; i++) {
       const dy = r.pts[i].y - r.pts[i - 1].y;
       const ds = r.pts[i].s - r.pts[i - 1].s;
       maxG = Math.max(maxG, Math.abs(dy / ds));
       maxStep = Math.max(maxStep, Math.abs(dy));
-      if (r.id === 'main') {
-        if (dy > 0) up += dy;
-        else down -= dy;
-      }
       ok(Math.abs(r.pts[i].g - r.pts[i - 1].g) < 0.01, `${r.id}[${i}] grade jump`);
     }
   }
   inBand('steepest grade', maxG, 0, MAX_GRADE);
   inBand('largest height step per sample m', maxStep, 0, 0.3);
-  inBand('main road total climb m', up, 80, 400);
-  inBand('main road total descent m', down, 5, 200);
-  note(`    main road: ${up.toFixed(0)} m up, ${down.toFixed(0)} m down, top at ${Math.max(...main.pts.map((p) => p.y)).toFixed(0)} m`);
+  let up = 0;
+  let down = 0;
+  for (let i = 1; i < routeA.pts.length; i++) {
+    const dy = routeA.pts[i].y - routeA.pts[i - 1].y;
+    if (dy > 0) up += dy;
+    else down -= dy;
+  }
+  inBand('Route A total climb m', up, 150, 400);
+  inBand('Route A total descent m', down, 100, 400);
+  const peak = Math.max(...routeA.pts.map((p) => p.y));
+  const topB = Math.max(...routeB.pts.map((p) => p.y));
+  ok(peak > topB + 100, `hill road peak ${peak.toFixed(0)} m vs valley road ${topB.toFixed(0)} m`);
+  note(`    Route A: ${up.toFixed(0)} m up, ${down.toFixed(0)} m down, top at ${peak.toFixed(0)} m; Route B top ${topB.toFixed(0)} m`);
 });
 
-test('MUR widths vary by area but are never below a two-lane road', () => {
+test('MUR widths: every road is wide, and the roads do not all share one width', () => {
   const widths = new Set<number>();
   for (const r of net.roads) for (const p of r.pts) {
-    ok(p.hw * 2 >= 8, `${r.id} width ${p.hw * 2}`);
+    ok(p.hw * 2 >= 15, `${r.id} width ${p.hw * 2}`);
     widths.add(Math.round(p.hw * 4) / 2);
   }
-  ok(widths.size >= 4, `widths ${[...widths].join()}`);
-  const town = pointAt(main, 1400);
-  const appr = main.pts[10];
-  ok(town.hw < appr.hw, 'the town street is narrower than the approach road');
+  ok(widths.size >= 2, `widths ${[...widths].join()}`);
 });
 
-test('MUR roads never overlap or run alongside each other except at junctions', () => {
+test('MUR Route A and Route B stay apart between the fork and the merge; no road folds back onto itself', () => {
   let worst = Infinity;
-  for (const a of net.roads) {
-    for (const b of net.roads) {
-      if (b.index <= a.index) continue;
-      const related = a.parent?.road === b.id || b.parent?.road === a.id || (a.parent?.road === b.parent?.road && a.parent?.s === b.parent?.s);
-      for (const p of a.pts) for (const q of b.pts) {
-        const d = Math.hypot(p.x - q.x, p.z - q.z);
-        const need = p.hw + q.hw + p.sh + q.sh;
-        if (related) {
-          const nearJunction = (r: Road, s: number): boolean => !!r.parent && Math.abs(s - 0) < 40;
-          if (d < need && !(nearJunction(a, p.s) || nearJunction(b, q.s))) {
-            // sibling and parent roads may only touch within 40 m of the shared junction
-            const par = a.parent?.road === b.id ? b : b.parent?.road === a.id ? a : null;
-            if (par) {
-              const child = par === a ? b : a;
-              const js = child.parent?.s ?? 0;
-              const sp = par === a ? p.s : q.s;
-              ok(Math.abs(sp - js) < 40, `${a.id}/${b.id} overlap away from the junction at s=${sp}`);
-            }
-          }
-          continue;
-        }
-        worst = Math.min(worst, d - need);
+  for (const p of routeA.pts) {
+    if (p.s < 700 || p.s > routeA.length - 2300) continue;
+    for (const q of routeB.pts) {
+      if (q.s < 700 || q.s > routeB.length - 2300) continue;
+      worst = Math.min(worst, Math.hypot(p.x - q.x, p.z - q.z) - (p.hw + q.hw + p.sh + q.sh));
+    }
+  }
+  inBand('smallest clear gap between Route A and Route B corridors m', worst, 3, 1e9);
+  for (const r of [routeA, routeB]) {
+    let selfGap = Infinity;
+    for (let i = 0; i < r.pts.length; i += 2) for (let j = i; j < r.pts.length; j += 2) {
+      if (r.pts[j].s - r.pts[i].s < 150) continue;
+      const p = r.pts[i];
+      const q = r.pts[j];
+      selfGap = Math.min(selfGap, Math.hypot(p.x - q.x, p.z - q.z) - (p.hw + q.hw + p.sh + q.sh));
+    }
+    inBand(`${r.id}: smallest gap between its own legs m`, selfGap, 3, 1e9);
+  }
+});
+
+test('MUR bridges and tunnels: Route A has two tunnels, Route B has two bridges, as in the sketch', () => {
+  ok(routeA.zones.length === 2 && routeA.zones.every((z) => z.kind === 'tunnel'), 'Route A: two tunnels');
+  ok(routeB.zones.length === 2 && routeB.zones.every((z) => z.kind === 'bridge'), 'Route B: two bridges');
+  ok(start.zones.length === 0 && finishRun.zones.length === 0, 'none elsewhere');
+  for (const r of [routeA, routeB]) {
+    for (const z of r.zones) {
+      ok(z.s1 - z.s0 >= (z.kind === 'tunnel' ? 100 : 60), `${z.kind} ${z.s1 - z.s0} m`);
+      for (let s = z.s0; s <= z.s1; s += 3) {
+        const p = pointAt(r, s);
+        ok(Math.abs(p.k) < 1 / 500, `${z.kind} ${z.s0}: radius under 500 m at s=${s}`);
       }
+      note(`    ${r.id} ${z.kind} s ${z.s0}-${z.s1} (${(z.s1 - z.s0).toFixed(0)} m), road height ${pointAt(r, z.s0).y.toFixed(1)} m`);
     }
-  }
-  inBand('smallest clear gap between unrelated road corridors m', worst, 3, 1e9);
-  // main road against itself (hairpin legs)
-  let selfGap = Infinity;
-  for (let i = 0; i < main.pts.length; i += 2) for (let j = i; j < main.pts.length; j += 2) {
-    if (main.pts[j].s - main.pts[i].s < 150) continue;
-    const p = main.pts[i];
-    const q = main.pts[j];
-    selfGap = Math.min(selfGap, Math.hypot(p.x - q.x, p.z - q.z) - (p.hw + q.hw + p.sh + q.sh));
-  }
-  inBand('smallest gap between hairpin legs m', selfGap, 3, 1e9);
-});
-
-test('MUR bridges and tunnels: at least three bridges and two tunnels on straight road with a normal grade', () => {
-  const bridges = main.zones.filter((z) => z.kind === 'bridge');
-  const tunnels = main.zones.filter((z) => z.kind === 'tunnel');
-  ok(bridges.length >= 3, `bridges ${bridges.length}`);
-  ok(tunnels.length >= 2, `tunnels ${tunnels.length}`);
-  for (const z of main.zones) {
-    ok(z.s1 - z.s0 >= (z.kind === 'tunnel' ? 100 : 60), `${z.kind} ${z.s1 - z.s0} m`);
-    for (let s = z.s0 - 4; s <= z.s1 + 4; s += 3) {
-      const p = pointAt(main, s);
-      ok(Math.abs(p.k) < 1e-6, `${z.kind} ${z.s0}: curved at s=${s}`);
-      ok(p.area !== 'town', 'not in town');
+    for (const p of r.pts) {
+      const inZ = r.zones.some((z) => p.s >= z.s0 - 1e-6 && p.s <= z.s1 + 1e-6);
+      ok((p.zone !== 0) === inZ, `zone flag at ${r.id} s=${p.s}`);
     }
-    note(`    ${z.kind} s ${z.s0}-${z.s1} (${(z.s1 - z.s0).toFixed(0)} m), road height ${pointAt(main, z.s0).y.toFixed(1)} m`);
-  }
-  for (const p of main.pts) {
-    const inZ = main.zones.some((z) => p.s >= z.s0 - 1e-6 && p.s <= z.s1 + 1e-6);
-    ok((p.zone !== 0) === inZ, `zone flag at s=${p.s}`);
   }
 });
 
-test('MUR terrain: road level on the road, a gully under every bridge, a hill over every tunnel', () => {
+test('MUR terrain: road level on the road, a river valley under every bridge, a hill over every tunnel', () => {
   let worstOnRoad = 0;
   for (const r of net.roads) {
     for (let i = 0; i < r.pts.length; i += 2) {
@@ -181,14 +172,59 @@ test('MUR terrain: road level on the road, a gully under every bridge, a hill ov
     }
   }
   inBand('largest gap between terrain and road surface on open road m', worstOnRoad, 0, 0.5);
-  for (const z of main.zones) {
+  for (const z of routeB.zones) {
     for (let s = z.s0 + 4; s < z.s1 - 4; s += 6) {
-      const p = pointAt(main, s);
+      const p = pointAt(routeB, s);
       const t = net.terrainHeight(p.x, p.z);
-      if (z.kind === 'bridge') ok(p.y - t > BRIDGE_DEPTH - 1, `bridge s=${s}: ground only ${p.y - t} m below the deck`);
-      else ok(t - p.y > TUNNEL_HEIGHT + 1.5, `tunnel s=${s}: roof of hill only ${t - p.y} m above the road`);
+      ok(p.y - t > 3.5, `bridge s=${s}: ground only ${p.y - t} m below the deck`);
+    }
+    const mid = pointAt(routeB, (z.s0 + z.s1) / 2);
+    const rv = net.nearRiver(mid.x, mid.z);
+    ok(!!rv && rv.d < 8, 'a river runs under the bridge');
+    ok(rv !== null && mid.y - rv.bed > RIVER_BELOW_DECK - 6, `river bed ${rv ? mid.y - rv.bed : 0} m below the deck`);
+  }
+  for (const z of routeA.zones) {
+    for (let s = z.s0 + 4; s < z.s1 - 4; s += 6) {
+      const p = pointAt(routeA, s);
+      const t = net.terrainHeight(p.x, p.z);
+      ok(t - p.y > TUNNEL_HEIGHT + 1.5, `tunnel s=${s}: roof of hill only ${t - p.y} m above the road`);
     }
   }
+});
+
+test('MUR rivers: two rivers from one apex, always flowing downhill, beds never above the ground, the lift clears everything', () => {
+  ok(net.rivers.length === 2, `rivers ${net.rivers.length}`);
+  const a = net.rivers[0][0];
+  const b = net.rivers[1][0];
+  ok(Math.hypot(a.x - b.x, a.z - b.z) < 1, 'rivers share a source');
+  for (const rv of net.rivers) {
+    for (let i = 0; i < rv.length; i++) {
+      ok(rv[i].bed <= net.terrainHeight(rv[i].x, rv[i].z) + 0.05, `bed above the ground at sample ${i}`);
+    }
+    for (let i = 12; i + 1 < rv.length; i++) ok(rv[i + 1].bed <= rv[i].bed + 0.5, `river flows uphill at sample ${i}`);
+  }
+  const L = net.lift;
+  ok(L.towers.length >= 8, `towers ${L.towers.length}`);
+  for (const t of L.towers) {
+    ok(t.top - t.ground >= 12, `tower only ${t.top - t.ground} m tall`);
+    ok(net.excessAt(t.x, t.z) > 0, 'tower outside the drivable area');
+  }
+  let clearest = Infinity;
+  for (let k = 0; k <= 400; k++) {
+    const t = k / 400;
+    const x = L.x0 + (L.x1 - L.x0) * t;
+    const z = L.z0 + (L.z1 - L.z0) * t;
+    let y = 0;
+    const pts = [{ x: L.x0, z: L.z0, y: L.y0 }, ...L.towers.map((q) => ({ x: q.x, z: q.z, y: q.top })), { x: L.x1, z: L.z1, y: L.y1 }];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const d0 = Math.hypot(pts[i].x - L.x0, pts[i].z - L.z0);
+      const d1 = Math.hypot(pts[i + 1].x - L.x0, pts[i + 1].z - L.z0);
+      const d = Math.hypot(x - L.x0, z - L.z0);
+      if (d >= d0 - 1e-6 && d <= d1 + 1e-6) y = pts[i].y + (pts[i + 1].y - pts[i].y) * ((d - d0) / Math.max(1e-6, d1 - d0));
+    }
+    clearest = Math.min(clearest, y - net.terrainHeight(x, z));
+  }
+  inBand('smallest cable clearance over ground and road m', clearest, 8, 1e9);
 });
 
 /* ------------------------------------------------------------------------------------------ ground and collision */
@@ -263,7 +299,7 @@ test('MUR barriers hold at junction mouths too: the car can turn into a side roa
   const s = createState();
   const pr = newProj();
   for (const r of net.roads) {
-    if (r.endOpen) continue;
+    if (r.endOpen || net.roads.some((c) => c.parent?.road === r.id)) continue; // roads that fork onward are open by design
     const e = r.pts[r.pts.length - 1];
     resetState(s, e.x - Math.sin(e.psi) * 5, e.z - Math.cos(e.psi) * 5, e.psi);
     s.u = 25;
@@ -326,19 +362,22 @@ function drive(roadId: string, sFrom: number, sTo: number, maxSeconds: number): 
   return { done: s >= sTo - 6, hits: game.wallHits - hits0, time: t, maxExcess, stuck, maxY, minSpeed };
 }
 
-test('MUR driving the whole main road, start to the viewpoint, with the real vehicle model', () => {
-  const r = drive('main', 8, main.length, 400);
-  note(`    main road ${main.length.toFixed(0)} m in ${r.time.toFixed(0)} s, wall hits ${r.hits}, max height ${r.maxY.toFixed(0)} m`);
-  ok(r.done, `did not finish (${r.time}s)`);
-  ok(r.hits <= 12, `${r.hits} wall hits`);
-  ok(r.stuck < 120, `stuck for ${r.stuck} steps`);
-  ok(r.maxExcess <= 1e-6, `left the corridor by ${r.maxExcess}`);
+test('MUR driving the whole of Route B and Route A, start to finish, with the real vehicle model', () => {
+  for (const id of ['route-b', 'route-a']) {
+    const road = net.roadById(id);
+    const r = drive(id, 8, road.length, 1100);
+    note(`    ${id} ${road.length.toFixed(0)} m in ${r.time.toFixed(0)} s, wall hits ${r.hits}, max height ${r.maxY.toFixed(0)} m`);
+    ok(r.done, `${id} did not finish (${r.time}s)`);
+    ok(r.hits <= 12, `${id}: ${r.hits} wall hits`);
+    ok(r.stuck < 120, `${id}: stuck for ${r.stuck} steps`);
+    ok(r.maxExcess <= 1e-6, `${id}: left the corridor by ${r.maxExcess}`);
+  }
 });
 
-test('MUR driving each side road and the viewpoint road to their ends', () => {
-  for (const id of ['church-left', 'church-right', 'hotel-lane', 'layby', 'logging-track', 'view-road']) {
+test('MUR driving the start road and the finish run to their ends', () => {
+  for (const id of ['start', 'finish-run']) {
     const road = net.roadById(id);
-    const r = drive(id, 12, road.length, 120);
+    const r = drive(id, id === 'start' ? 2 : 6, road.length, 120);
     note(`    ${id}: ${road.length.toFixed(0)} m, ${r.time.toFixed(0)} s, hits ${r.hits}`);
     ok(r.done, `${id} not finished`);
     ok(r.maxExcess <= 1e-6, `${id}: left the corridor`);
@@ -367,7 +406,7 @@ test('MUR the car can drive from the main road into a side road and back (juncti
 /* ------------------------------------------------------------------------------------------------- environment */
 test('MUR trees: deterministic, tier-scaled, never on the road, in a building, or on the viewpoint', () => {
   const pr = newProj();
-  const p = pointAt(main, 1900);
+  const p = pointAt(routeA, 6000);
   const x0 = Math.floor(p.x / 96) * 96;
   const z0 = Math.floor(p.z / 96) * 96;
   const lo = net.trees(x0, z0, 96, 9);
@@ -387,11 +426,11 @@ test('MUR trees: deterministic, tier-scaled, never on the road, in a building, o
   ok(around.every((t) => Math.hypot(t.x - pad.x, t.z - pad.z) >= 70), 'viewpoint stays open');
 });
 
-test('MUR town buildings: terraced both sides of Mall Road, clear of every corridor, heights vary', () => {
+test('MUR town buildings: along the start of the route, clear of every corridor, heights vary', () => {
   ok(net.lots.length > 100, `lots ${net.lots.length}`);
   const floors = new Set(net.lots.map((l) => l.floors));
   ok(floors.size >= 3, 'varied heights');
-  const sides = new Set(net.lots.filter((l) => l.roadId === 'main').map((l) => l.side));
+  const sides = new Set(net.lots.filter((l) => l.roadId === 'start').map((l) => l.side));
   ok(sides.size === 2, 'both sides');
   for (const l of net.lots) {
     const f = [Math.sin(l.psi), Math.cos(l.psi)];
@@ -403,7 +442,7 @@ test('MUR town buildings: terraced both sides of Mall Road, clear of every corri
     }
   }
   // buildings follow the hillside: frontage heights are the road heights, which differ along the street
-  const ys = net.lots.filter((l) => l.roadId === 'main').map((l) => l.y);
+  const ys = net.lots.filter((l) => l.roadId === 'start' || l.roadId === 'route-b').map((l) => l.y);
   inBand('height range of frontages m', Math.max(...ys) - Math.min(...ys), 3, 60);
   ok(net.houses.length >= 20, 'hillside houses');
 });
@@ -453,8 +492,8 @@ test('MUR bounce light: the street lights up low walls, and a wall picks up the 
 });
 
 test('MUR signs, boulders and the tower are on the ground beside the road, never in the corridor', () => {
-  ok(net.signs.length >= 15, `signs ${net.signs.length}`);
-  ok(net.signs.some((s) => s.kind === 'hairpin') && net.signs.some((s) => s.kind === 'chevron-left') && net.signs.some((s) => s.kind === 'chevron-right') && net.signs.some((s) => s.kind === 'speed'), 'sign kinds');
+  ok(net.signs.length >= 3, `signs ${net.signs.length}`);
+  ok(net.signs.some((s) => s.kind === 'speed'), 'speed signs');
   for (const s of net.signs) ok(net.excessAt(s.x, s.z) > -0.01, 'sign outside the drivable area');
   ok(net.boulders.length >= 40, `boulders ${net.boulders.length}`);
   for (const b of net.boulders) ok(net.excessAt(b.x, b.z) >= 1.5 - 1e-9, 'boulder clear of the road');

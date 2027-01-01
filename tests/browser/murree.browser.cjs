@@ -29,6 +29,19 @@ const SPOTS = JSON.parse(process.env.SPOTS || '[]');
       check(`${label} ${mode}: camera finite and at road height`, r.cam.every(Number.isFinite) && r.cam[1] > y - 0.5 && r.cam[1] < y + 6, `y=${r.cam[1].toFixed(1)} road=${y.toFixed(1)}`);
     }
   }
+  // minimap and full-screen map (tap to open, close button, pauses while open)
+  check('minimap is shown on Murree with a distance readout', await page.evaluate(() => { const m = document.querySelector('#minimap'); return !!m && !m.hidden && /km|m$|Finish/.test(m.querySelector('.mm-readout').textContent); }));
+  await page.tap('#minimap');
+  await page.waitForTimeout(600);
+  const opened = await page.evaluate(() => ({ open: !document.querySelector('#map-full').hidden, paused: window.__game.paused }));
+  check('tapping the minimap opens the full map and pauses', opened.open && opened.paused, JSON.stringify(opened));
+  await page.mouse.move(400, 200); await page.mouse.down(); await page.mouse.move(300, 150, { steps: 4 }); await page.mouse.up();
+  await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(300);
+  await page.tap('.mf-close');
+  await page.waitForTimeout(400);
+  const closed = await page.evaluate(() => ({ open: !document.querySelector('#map-full').hidden, paused: window.__game.paused }));
+  check('closing the map resumes the game', !closed.open && !closed.paused, JSON.stringify(closed));
   const before = await page.evaluate(() => window.gripline.mapInfo());
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => window.gripline.unloadMap());

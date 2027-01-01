@@ -14,6 +14,8 @@ import { TuningPanel } from './ui/tuning-panel';
 import { isCameraKey } from './input/camera-key';
 import { CAMERA_LABEL, type CameraMode } from './game/camera-rig';
 import { Hud } from './ui/hud';
+import { Minimap } from './ui/minimap';
+import { formatTimeOfDay, parseTimeOfDay } from './game/time-of-day';
 import { TouchControls, wantsTouchControls } from './ui/touch-controls';
 import { TouchTestPanel } from './ui/touch-test';
 import { MapRuntime } from './maps/runtime';
@@ -125,6 +127,19 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
   game.effects.enabled = fxOn;
   view.attachEffects(game.effects);
   const hud = new Hud();
+  const minimap = new Minimap();
+  let pausedByMap = false;
+  minimap.onToggle = (open) => {
+    if (open && !game.paused) {
+      game.paused = true;
+      pausedByMap = true;
+      input.resetAll();
+      touch?.releaseWheel();
+    } else if (!open && pausedByMap) {
+      game.paused = false;
+      pausedByMap = false;
+    }
+  };
   let savedBest = game.score.best;
   let seenResets = game.resetCount;
   if (new URLSearchParams(window.location.search).get('tune') === '1') new TuningPanel(game.params);
@@ -204,6 +219,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
       },
       render(alpha, frameMs, steps, dropped) {
         if (mode === 'menu') {
+          minimap.hide();
           view.drawMenu(frameMs);
           return;
         }
@@ -213,6 +229,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
           view.snapCamera(game.state);
         }
         hud.update(t0, game);
+        minimap.update(t0, game.state, runtime.current?.def.id ?? null);
         view.ground = game.ground;
         view.draw(game.prev, game.state, alpha, frameMs, (game.brakeLit || hud.shiftFlash(t0)) && !game.paused, !game.paused);
         touch?.tick(t0);
@@ -224,6 +241,39 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
     stepper,
     tier.targetFps,
   );
+
+  // Time of day: ?time=18:30 sets it, ?cycle=N makes the day run at N hours per real minute. N steps through dawn, noon, sunset, dusk and night;
+  // B starts and stops a quick day (about 80 s per day). With neither, each map keeps its own look.
+  const todQuery = new URLSearchParams(window.location.search);
+  const todStart = parseTimeOfDay(todQuery.get('time'));
+  const todCycle = Number(todQuery.get('cycle') ?? '0') || 0;
+  if (todStart !== null || todCycle > 0) view.setTimeOfDay(todStart ?? 12, todCycle / 60);
+  const todLabel = document.createElement('div');
+  todLabel.id = 'tod-label';
+  todLabel.hidden = true;
+  document.body.append(todLabel);
+  let todHide = 0;
+  const showTod = (text: string): void => {
+    todLabel.textContent = text;
+    todLabel.hidden = false;
+    window.clearTimeout(todHide);
+    todHide = window.setTimeout(() => (todLabel.hidden = true), 2200);
+  };
+  const TOD_PRESETS: Array<[number | null, string]> = [[null, 'Map default'], [6.3, 'Sunrise'], [12, 'Noon'], [17.9, 'Sunset'], [19, 'Dusk'], [23, 'Night']];
+  let todPreset = 0;
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || document.body.dataset.screen !== 'game') return;
+    if (e.code === 'KeyN') {
+      todPreset = (todPreset + 1) % TOD_PRESETS.length;
+      const [h, label] = TOD_PRESETS[todPreset];
+      view.setTimeOfDay(h, 0);
+      showTod(h === null ? label : `${label} ${formatTimeOfDay(h)}`);
+    } else if (e.code === 'KeyB') {
+      const running = view.timeOfDay !== null && view.timeOfDayRate > 0;
+      view.setTimeOfDay(view.timeOfDay ?? 12, running ? 0 : 0.3);
+      showTod(running ? 'Time stopped' : 'Day running');
+    }
+  });
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;

@@ -1,4 +1,6 @@
-import { AmbientLight, Color, DirectionalLight, Fog, Material, Mesh, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { AmbientLight, Color, DirectionalLight, Fog, Material, Mesh, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
+import { nightLevel } from './night-lights';
+import { timeOfDayLook, wrapHours, type DayBase } from '../game/time-of-day';
 import type { QualityTier } from '../quality';
 import { CAMERA_MODES, CameraRig, nextCameraMode, type CameraMode } from '../game/camera-rig';
 import type { Effects } from '../game/effects';
@@ -45,6 +47,12 @@ export class RenderView {
   private readonly rig = new CameraRig();
   private fxView: EffectsView | null = null;
   private mapEnv: MapEnvironmentRuntime | null = null;
+  // Time of day: null keeps the map's own look. Otherwise one number (hours) drives sun, shadows, light colour and sky.
+  private dayBase: DayBase | null = null;
+  private baseSunDir: [number, number, number] = [2, 9, 3];
+  private tod: number | null = null;
+  private todRate = 0; // hours per real second
+  private todApplied = -1;
   private readonly sunDir = new Vector3(4, 8, 5).normalize();
   private shadowOn = false;
   private shadowSize = 0;
@@ -115,6 +123,8 @@ export class RenderView {
 
   setMapEnvironment(env: MapEnvironmentRuntime | null): void {
     this.mapEnv = env;
+    this.todApplied = -1;
+    this.applyTimeOfDay();
   }
 
   /**
@@ -161,7 +171,7 @@ export class RenderView {
   }
 
   /** Apply a map's sky, fog, lighting, draw distance and shadows. Mutates existing objects, so nothing is allocated per frame. */
-  applyEnvironment(def: Pick<MapDefinition, 'sky' | 'lighting'>, quality: EffectiveQuality): void {
+  applyEnvironment(def: Pick<MapDefinition, 'sky' | 'lighting'> & { weather?: MapDefinition['weather'] }, quality: EffectiveQuality): void {
     const { sky, lighting } = def;
     const rs = renderSettings(def, quality);
     this.settings = rs;
@@ -182,7 +192,65 @@ export class RenderView {
     }
     setClearCoatEnvironment({ sunDir: this.sunDir, sunColor: lighting.sun.color, sunIntensity: lighting.sun.intensity, horizon: sky.skyColor, zenith: sky.zenithColor, ground: sky.fogColor });
     this.applyShadows(rs);
+    this.dayBase = {
+      horizon: sky.skyColor,
+      zenith: sky.zenithColor,
+      fog: sky.fogColor,
+      cloud: sky.cloudColor,
+      ambientColor: lighting.ambient.color,
+      ambientIntensity: lighting.ambient.intensity,
+      sunColor: lighting.sun.color,
+      sunIntensity: lighting.sun.intensity,
+      cloudCover: def.weather?.cloudCover ?? 0.5,
+    };
+    this.baseSunDir = [...lighting.sun.position];
+    this.todApplied = -1;
+    this.applyTimeOfDay();
     this.placeSun(0, 0);
+  }
+
+  /** Current time of day in hours, or null when the map's own look is in use. */
+  get timeOfDay(): number | null {
+    return this.tod;
+  }
+
+  get timeOfDayRate(): number {
+    return this.todRate;
+  }
+
+  /** Set the time of day (hours, wraps) or null for the map's own look. `hoursPerSecond` > 0 makes the day run by itself. */
+  setTimeOfDay(hours: number | null, hoursPerSecond = this.todRate): void {
+    this.tod = hours === null ? null : wrapHours(hours);
+    this.todRate = hours === null ? 0 : hoursPerSecond;
+    this.applyTimeOfDay();
+  }
+
+  private applyTimeOfDay(): void {
+    const base = this.dayBase;
+    if (!base) return;
+    const day = this.tod === null;
+    this.todApplied = this.tod ?? -1;
+    // with no time set the map's own look is used: the same colours as "full daytime", the map's own sun direction
+    const look = timeOfDayLook(this.tod ?? 12, base);
+    const [r, g, b] = look.horizon;
+    (this.scene.background as Color).setRGB(r, g, b, SRGBColorSpace);
+    (this.scene.fog as Fog).color.setRGB(look.fog[0], look.fog[1], look.fog[2], SRGBColorSpace);
+    this.ambient.color.setRGB(look.ambientColor[0], look.ambientColor[1], look.ambientColor[2], SRGBColorSpace);
+    this.ambient.intensity = look.ambientIntensity;
+    this.sun.color.setRGB(look.sunColor[0], look.sunColor[1], look.sunColor[2], SRGBColorSpace);
+    this.sun.intensity = look.sunIntensity;
+    if (day) this.sunDir.set(...this.baseSunDir).normalize();
+    else this.sunDir.set(...look.sunDir);
+    setClearCoatEnvironment({
+      sunDir: this.sunDir,
+      sunColor: this.sun.color.getHex(),
+      sunIntensity: look.sunIntensity,
+      horizon: (this.scene.background as Color).getHex(),
+      zenith: new Color().setRGB(look.zenith[0], look.zenith[1], look.zenith[2], SRGBColorSpace).getHex(),
+      ground: (this.scene.fog as Fog).color.getHex(),
+    });
+    nightLevel.value = this.tod === null ? 0 : look.lamps;
+    this.mapEnv?.setLook?.(look);
   }
 
   private applyShadows(rs: RenderSettings): void {
@@ -464,6 +532,11 @@ export class RenderView {
       this.camera.updateProjectionMatrix();
     }
     this.fxView?.update(this.camera);
+    if (this.tod !== null && this.todRate !== 0) {
+      this.tod = wrapHours(this.tod + (frameMs / 1000) * this.todRate);
+      const moved = Math.abs(this.tod - this.todApplied);
+      if (Math.min(moved, 24 - moved) > 0.004) this.applyTimeOfDay(); // about every 15 s of play at 1 h per minute
+    }
     this.mapEnv?.update(frameMs / 1000, this.camera.position.x, this.camera.position.y, this.camera.position.z, { x, z, psi, u: cur.u });
     this.carY = gy;
     if (this.shadowOn) this.placeSun(x, z);

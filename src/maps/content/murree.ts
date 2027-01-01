@@ -3,6 +3,7 @@ import { Traffic } from '../../game/traffic';
 import type { VehicleState } from '../../game/vehicle';
 import { buildEnvironment } from '../../render/environment-build';
 import { buildTraffic } from '../../render/traffic-view';
+import { buildWaterAndLift } from '../../render/murree-water-lift';
 import { buildMurreeScene } from '../../render/scene-murree';
 import type { MapContent } from '../runtime';
 import { newGroundSample, type CollisionWorld, type EnvironmentStats, type GroundQuery, type MapEnvironmentRuntime } from '../world';
@@ -20,12 +21,18 @@ const content: MapContent = {
     const scene = buildMurreeScene(ctx);
     const base = buildEnvironment(ctx);
     scene.prime(MURREE_SPAWN.x, MURREE_SPAWN.z);
-    const traffic = buildTraffic(ctx, new Traffic(net.roads[0], 5, ctx.quality.textureMaxSize >= 1024 ? 10 : ctx.quality.textureMaxSize >= 512 ? 8 : 6), ctx.quality.textureMaxSize >= 512 ? 300 : 220);
+    const waterLift = buildWaterAndLift(ctx, net);
+    // ambient traffic on the three drivable roads (the two routes and the lead-in); counts scale with road length
+    const tier = ctx.quality.textureMaxSize >= 1024 ? 2 : ctx.quality.textureMaxSize >= 512 ? 1 : 0;
+    const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10] };
+    const draw = ctx.quality.textureMaxSize >= 512 ? 300 : 220;
+    const traffics = ['start', 'route-a', 'route-b'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
     const environment: MapEnvironmentRuntime = {
       update(dt, cx, cy, cz, car) {
         base?.update(dt, cx, cy, cz);
         scene.update(cx, cz);
-        traffic.update(Math.min(dt, 0.1), cx, cz, car);
+        waterLift.update(dt);
+        for (const t of traffics) t.update(Math.min(dt, 0.1), cx, cz, car);
       },
       describe: () => base?.describe() ?? NO_ENV,
     };
@@ -40,7 +47,7 @@ const content: MapContent = {
       resolveVehicle: (s: VehicleState) => net.collide(s),
     };
     (globalThis as { __murreeStats?: () => unknown }).__murreeStats = scene.stats;
-    (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic = traffic;
+    (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic = traffics;
     ctx.resources.cleanup(() => {
       delete (globalThis as { __murreeStats?: () => unknown }).__murreeStats;
       delete (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic;

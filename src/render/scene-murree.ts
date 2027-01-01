@@ -31,6 +31,7 @@ import {
   type Sign,
   type TreeSpec,
 } from '../game/murree-map';
+import { applyGlow, GLOW_OFF, hash01 } from './night-lights';
 import { bounceTint } from '../game/bounce-light';
 import type { BuildContext } from '../maps/runtime';
 import { addOwned } from './map-build';
@@ -56,7 +57,10 @@ class Mesher {
   c: number[] = [];
   u: number[] = [];
   i: number[] = [];
-  constructor(private readonly uv = false) {}
+  /** Optional glow attribute (aGlow): what each following vertex shines and the night level at which it comes on. */
+  glowNow: [number, number, number, number] = GLOW_OFF;
+  g: number[] = [];
+  constructor(private readonly uv = false, private readonly glow = false) {}
   get empty(): boolean {
     return this.i.length === 0;
   }
@@ -65,6 +69,7 @@ class Mesher {
     this.n.push(n[0], n[1], n[2]);
     this.c.push(c[0], c[1], c[2]);
     if (this.uv) this.u.push(u, v);
+    if (this.glow) this.g.push(this.glowNow[0], this.glowNow[1], this.glowNow[2], this.glowNow[3]);
     return this.p.length / 3 - 1;
   }
   /** Quad whose normal is made to face towards (`away` false) or away from (`away` true) a reference point. */
@@ -195,6 +200,7 @@ class Mesher {
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.n), 3));
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.c), 3));
     if (this.uv) g.setAttribute('uv', new BufferAttribute(new Float32Array(this.u), 2));
+    if (this.glow) g.setAttribute('aGlow', new BufferAttribute(new Float32Array(this.g), 4));
     g.setIndex(new BufferAttribute(this.p.length / 3 > 65535 ? new Uint32Array(this.i) : new Uint16Array(this.i), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -265,6 +271,7 @@ interface Mats {
   road: MeshLambertMaterial;
   paint: MeshBasicMaterial;
   solid: MeshLambertMaterial;
+  glass: MeshLambertMaterial;
   facade: MeshLambertMaterial;
   trees: MeshLambertMaterial;
 }
@@ -381,6 +388,11 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
       return m;
     }),
     paint: res.shared('murree.paint', () => new MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
+    glass: res.shared('murree.glass', () => {
+      const m = new MeshLambertMaterial({ vertexColors: true });
+      applyGlow(m);
+      return m;
+    }),
     solid: res.shared('murree.solid', () => new MeshLambertMaterial({ vertexColors: true })),
     facade: res.shared('murree.facade', () => new MeshLambertMaterial({ vertexColors: true, map: res.shared('murree.facade.tex', () => facadeTexture(plan.facadePx)) })),
     trees: res.shared('murree.trees', () => new MeshLambertMaterial({ vertexColors: true })),
@@ -579,14 +591,14 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
     if (!c.lots.length && !c.houses.length) return;
     const fac = new Mesher(true);
     const trim = new Mesher();
-    const glass = new Mesher();
+    const glass = new Mesher(false, true);
     for (const l of c.lots) building(net, l, fac, trim, glass, plan.detail);
     for (const l of c.houses) building(net, l, fac, trim, glass, plan.detail === 2 ? 1 : 0);
     for (const m of [fac, trim, glass]) {
       const g = m.geometry();
       if (!g) continue;
       res.own(g);
-      const mesh = new Mesh(g, m === fac ? mats.facade : mats.solid);
+      const mesh = new Mesh(g, m === fac ? mats.facade : m === glass ? mats.glass : mats.solid);
       c.group?.add(mesh);
     }
     buildingCount += c.lots.length + c.houses.length;
@@ -1132,13 +1144,23 @@ function buildingParts(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, gl
   const archTop = (u: number, hwid: number, y: number, hgt: number, col: V3): void => {
     glass.tri(P(u - hwid, FV + 0.03, y), P(u + hwid, FV + 0.03, y), P(u, FV + 0.03, y + hgt), col, [fx, 0, fz]);
   };
+  // Lights: about six windows in ten are ever lit, each at its own moment of the evening, in a few warm or TV-blue tones; the rest stay dark.
+  const WARM: V3[] = [[1.5, 1.05, 0.5], [1.4, 1.15, 0.7], [1.6, 0.95, 0.4], [0.7, 0.95, 1.5]];
+  const windowLight = (u: number, y0: number, seed: number): [number, number, number, number] => {
+    const r = hash01(l.x * 0.37 + u * 1.7 + seed * 3.1, l.z * 0.41 + y0 * 2.3);
+    if (r > 0.6) return GLOW_OFF;
+    const c = WARM[hash01(seed, u + y0) < 0.15 ? 3 : Math.floor(hash01(r * 977, seed + u) * 2.99)];
+    return [c[0], c[1], c[2], 0.06 + 0.86 * (r / 0.6)];
+  };
   const windowAt = (u: number, y0: number, seed: number, style: number): void => {
     const gc = glassCol(seed);
     const ww = style === 3 ? 1.5 : style === 1 ? 0.8 : 0.95;
     const wh = style === 1 ? 1.7 : style === 2 ? 1.2 : 1.3;
     const y = y0 + 0.85;
+    glass.glowNow = windowLight(u, y0, seed);
     frontQuad(u - ww / 2, u + ww / 2, y, y + wh, 0.03, gc);
     if (style === 2) archTop(u, ww / 2, y + wh, 0.45, gc);
+    glass.glowNow = GLOW_OFF;
     if (detail >= 1) {
       box(u, y + wh + (style === 2 ? 0.5 : 0.07), FV + 0.08, ww + 0.35, 0.14, 0.22, trimCol); // lintel
       box(u, y - 0.06, FV + 0.14, ww + 0.35, 0.12, 0.32, trimCol); // sill
@@ -1167,8 +1189,11 @@ function buildingParts(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, gl
       frontQuad(u - wd / 2, u + wd / 2, y0 + 0.1, y0 + 2.5, 0.04, mul(rgb(0x8b9096), 1), trim);
       if (detail >= 1) for (let k = 0; k < 4; k++) box(u, y0 + 0.5 + k * 0.5, FV + 0.07, wd, 0.05, 0.05, rgb(0x5f6469));
     } else {
+      const sr = hash01(l.x * 0.53 + u, l.z * 0.29 + b * 3);
+      glass.glowNow = sr < 0.85 ? [1.2, 1.05, 0.78, 0.05 + 0.3 * sr] : GLOW_OFF; // shops light up early
       frontQuad(u - wd / 2, u + wd / 2, y0 + 0.3, y0 + 2.5, 0.04, gc);
       if (plan.groundStyle === 1) archTop(u, wd / 2, y0 + 2.5, 0.6, gc);
+      glass.glowNow = GLOW_OFF;
       box(u, y0 + 0.15, FV + 0.12, wd + 0.2, 0.3, 0.25, mul(trimCol, 0.85)); // stall riser
     }
     if (plan.awning) {
@@ -1208,7 +1233,14 @@ function buildingParts(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, gl
     else windowAt(u, l.y, b + 11, plan.windowStyle);
   });
   // shop sign across the whole frontage
-  if (!plan.house && plan.ground.includes('shop')) box(0, l.y + 3.25, FV + 0.14, l.w - 0.7, 0.72, 0.26, rgb(plan.sign));
+  if (!plan.house && plan.ground.includes('shop')) {
+    // the sign is lit from inside: it comes on with the first shop lights
+    const sg = rgb(plan.sign);
+    const sq = P(0, 0, FV + 0.14);
+    glass.glowNow = [sg[0] * 1.6 + 0.2, sg[1] * 1.6 + 0.2, sg[2] * 1.6 + 0.2, 0.12 + 0.1 * hash01(l.x, l.z)];
+    glass.box(sq[0], l.y + 3.25, sq[2], l.psi, 0, l.w - 0.7, 0.72, 0.26, sg);
+    glass.glowNow = GLOW_OFF;
+  }
   // upper floors
   plan.upper.forEach((row, fi) => {
     const y0 = l.y + ground + fi * floorH;

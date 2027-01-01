@@ -2,14 +2,20 @@ import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, Instan
 import { Traffic, type CarKind } from '../game/traffic';
 import type { BuildContext } from '../maps/runtime';
 import { addOwned } from './map-build';
+import { applyGlow, GLOW_OFF } from './night-lights';
 
 /** Flat-shaded box parts for a simple low-poly car; vertex colours are multiplied by the per-car colour (white parts take the paint). */
+/** Lamps come on early in the evening: red at the back, white at the front. */
+const TAIL_LAMP = [2.2, 0.12, 0.08, 0.1] as const;
+const HEAD_LAMP = [1.9, 1.8, 1.4, 0.1] as const;
+
 function carGeometry(kind: CarKind): BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
-  const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: number): void => {
+  const glow: number[] = [];
+  const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: number, lamp: readonly number[] = GLOW_OFF): void => {
     const k = new Color(c);
     const faces: Array<[number[], number[]]> = [
       [[1, 0, 0], [1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1]],
@@ -25,6 +31,7 @@ function carGeometry(kind: CarKind): BufferGeometry {
         pos.push(cx + (v[i * 3] * sx) / 2, cy + (v[i * 3 + 1] * sy) / 2, cz + (v[i * 3 + 2] * sz) / 2);
         nor.push(n[0], n[1], n[2]);
         col.push(k.r, k.g, k.b);
+        glow.push(lamp[0], lamp[1], lamp[2], lamp[3]);
       }
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
@@ -33,11 +40,19 @@ function carGeometry(kind: CarKind): BufferGeometry {
   const tyre = 0x0c0c0d;
   if (kind === 0) {
     box(0, 0.62, 0, 1.85, 0.62, 4.5, 0xffffff); // body
+    for (const sx of [-0.66, 0.66]) {
+      box(sx, 0.72, -2.27, 0.5, 0.2, 0.06, 0x6a1410, TAIL_LAMP); // tail lights
+      box(sx, 0.7, 2.27, 0.4, 0.15, 0.06, 0xd8d8c8, HEAD_LAMP); // headlights
+    }
     box(0, 1.14, -0.2, 1.62, 0.5, 2.5, glass); // cabin glass
     box(0, 1.2, -0.2, 1.5, 0.52, 2.2, 0xffffff); // roof block over the glass band
     for (const sx of [-0.88, 0.88]) for (const sz of [-1.45, 1.4]) box(sx, 0.34, sz, 0.22, 0.68, 0.68, tyre);
   } else {
     box(0, 1.35, -0.6, 2.3, 2.2, 5.6, 0xffffff); // box body
+    for (const sx of [-0.85, 0.85]) {
+      box(sx, 0.95, -3.42, 0.5, 0.26, 0.06, 0x6a1410, TAIL_LAMP); // tail lights
+      box(sx, 0.62, 3.97, 0.42, 0.16, 0.06, 0xd8d8c8, HEAD_LAMP); // headlights
+    }
     box(0, 1.05, 3.1, 2.2, 1.5, 1.7, 0xffffff); // cab
     box(0, 1.5, 3.55, 2.0, 0.6, 0.9, glass); // windscreen
     for (const sx of [-1.05, 1.05]) for (const sz of [-2.3, -0.8, 3.0]) box(sx, 0.5, sz, 0.26, 1.0, 1.0, tyre);
@@ -46,6 +61,7 @@ function carGeometry(kind: CarKind): BufferGeometry {
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
   g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  g.setAttribute('aGlow', new BufferAttribute(new Float32Array(glow), 4));
   g.setIndex(new BufferAttribute(new Uint16Array(idx), 1));
   g.computeBoundingSphere();
   return g;
@@ -61,7 +77,7 @@ export interface TrafficView {
 
 /** Ambient traffic as two instanced meshes (cars and vans/trucks): two draw calls however many vehicles are on the road. */
 export function buildTraffic(ctx: BuildContext, traffic: Traffic, drawDistance: number): TrafficView {
-  const material = ctx.resources.shared('murree-traffic-mat', () => new MeshLambertMaterial({ vertexColors: true }));
+  const material = ctx.resources.shared('murree-traffic-mat', () => (() => { const m = new MeshLambertMaterial({ vertexColors: true }); applyGlow(m); return m; })());
   const meshes: InstancedMesh[] = [];
   const members: number[][] = [[], []];
   traffic.cars.forEach((c, i) => members[c.kind].push(i));

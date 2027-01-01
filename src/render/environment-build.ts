@@ -13,9 +13,11 @@ import {
   Points,
   PointsMaterial,
   SphereGeometry,
+  SRGBColorSpace,
 } from 'three';
 import type { BuildContext } from '../maps/runtime';
 import type { EnvironmentStats, MapEnvironmentRuntime } from '../maps/world';
+import type { DayLook } from '../game/time-of-day';
 import { ParticleField, mulberry32, weatherSpec } from '../maps/weather-sim';
 import { addOwned } from './map-build';
 
@@ -129,9 +131,33 @@ export function buildEnvironment(ctx: BuildContext): MapEnvironmentRuntime | und
   const horizon = new Color(sky.skyColor);
   let skyNodes: Mesh[] = [];
   let ridgeLayers = 0;
+  let dome: Mesh | null = null;
+  const ridges: Mesh[] = [];
+  let stars: Points | null = null;
   if (sky.zenithColor !== undefined) {
-    const dome = addOwned(ctx, buildDome(horizon, new Color(sky.zenithColor), DOME_SEGMENTS[fx]));
+    dome = addOwned(ctx, buildDome(horizon, new Color(sky.zenithColor), DOME_SEGMENTS[fx]));
     skyNodes = [dome];
+    if (fx !== 'minimal') {
+      // a few stars that only show at night (and only through a thin cloud cover)
+      const rnd = mulberry32(hashString(def.id) ^ 0x5741);
+      const n = fx === 'full' ? 220 : 110;
+      const sp = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2;
+        const el = 0.12 + rnd() * 1.4;
+        sp[i * 3] = Math.cos(a) * Math.cos(el) * (DOME_RADIUS - 6);
+        sp[i * 3 + 1] = Math.sin(el) * (DOME_RADIUS - 6);
+        sp[i * 3 + 2] = Math.sin(a) * Math.cos(el) * (DOME_RADIUS - 6);
+      }
+      const sg = new BufferGeometry();
+      sg.setAttribute('position', new BufferAttribute(sp, 3));
+      const sm = new PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false });
+      stars = addOwned(ctx, new Points(sg, sm));
+      stars.renderOrder = -9.5;
+      stars.frustumCulled = false;
+      stars.visible = false;
+      skyNodes.push(stars as unknown as Mesh);
+    }
   }
   if (sky.ridge) {
     const seed = hashString(def.id);
@@ -142,6 +168,7 @@ export function buildEnvironment(ctx: BuildContext): MapEnvironmentRuntime | und
     }
     skyNodes.push(addOwned(ctx, buildRidge(RIDGE_NEAR_RADIUS, sky.ridge.heightM, new Color(sky.ridge.nearColor), fogC, seed ^ 0x9e3779b9, -8)));
     ridgeLayers++;
+    for (const n of skyNodes) if (n !== dome && n !== (stars as unknown)) ridges.push(n);
   }
 
   const sprite = cloudCount > 0 || spec?.kind === 'snow' ? ctx.resources.shared('env.sprite', () => makeSprite(Math.max(32, Math.round(quality.textureMaxSize / 8)))) : null;
@@ -218,5 +245,33 @@ export function buildEnvironment(ctx: BuildContext): MapEnvironmentRuntime | und
       }
     },
     describe: () => stats,
+    setLook(look: DayLook) {
+      if (dome) {
+        const geo = dome.geometry as BufferGeometry;
+        const pos = geo.getAttribute('position');
+        const col = geo.getAttribute('color') as BufferAttribute;
+        const hz = new Color().setRGB(look.horizon[0], look.horizon[1], look.horizon[2], SRGBColorSpace);
+        const zn = new Color().setRGB(look.zenith[0], look.zenith[1], look.zenith[2], SRGBColorSpace);
+        const c = new Color();
+        for (let i = 0; i < pos.count; i++) {
+          const t = Math.pow(Math.min(Math.max(pos.getY(i) / DOME_RADIUS, 0), 1), 0.6);
+          lerpColor(c, hz, zn, t);
+          col.setXYZ(i, c.r, c.g, c.b);
+        }
+        col.needsUpdate = true;
+      }
+      if (stars) {
+        const a = Math.max(0, look.night - 0.35) / 0.65;
+        const vis = a * (1 - 0.85 * def.weather.cloudCover);
+        stars.visible = vis > 0.02;
+        (stars.material as PointsMaterial).opacity = vis;
+      }
+      // ridges: dim with the light, warm at twilight
+      const b = look.brightness;
+      const w = look.twilight * 0.55;
+      for (const r of ridges) (r.material as MeshBasicMaterial).color.setRGB(b * (1 - w) + w * Math.min(1, look.horizon[0] * 1.3), b * (1 - w) + w * Math.min(1, look.horizon[1] * 1.3) * 0.9, b * (1 - w) + w * Math.min(1, look.horizon[2] * 1.3) * 0.8, SRGBColorSpace);
+      if (clouds) (clouds.material as PointsMaterial).color.setRGB(look.cloud[0], look.cloud[1], look.cloud[2], SRGBColorSpace);
+      if (precip && spec?.kind === 'rain') (precip.material as LineBasicMaterial).color.setRGB(0.76 * look.brightness, 0.8 * look.brightness, 0.84 * look.brightness, SRGBColorSpace);
+    },
   };
 }

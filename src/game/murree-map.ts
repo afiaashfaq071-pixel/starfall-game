@@ -1,6 +1,7 @@
 import { BOUNCE } from './arena';
 import { planBuilding, type BuildingPlan } from './building-kit';
 import { rng } from './test-road';
+import { FINISH_RUNOUT, murreeLayout, resample, splineSamples, type PathDef } from './murree-layout';
 import type { VehicleState } from './vehicle';
 
 /**
@@ -42,10 +43,18 @@ export const TUNNEL_HILL = 12.5;
 export const BRIDGE_DEPTH = 14;
 /** Flat building terrace behind the footway in town. */
 export const TOWN_PLATEAU = 16;
+/** Rivers: half the water width, and how steeply the valley walls rise from the water. */
+/** Station platform height above the ground and minimum cable clearance. */
+const LIFT_STATION = 9;
+const LIFT_CLEAR = 12;
+export const RIVER_HALF = 7;
+export const RIVER_SLOPE = 0.5;
+/** How far below the bridge deck the river bed lies. */
+export const RIVER_BELOW_DECK = 28;
 /** Spawn: on the approach road facing along it. */
 /** Collision radius against the road corridor (barriers, walls, kerbs): about the car's half width plus a little for its corners. */
 export const CORRIDOR_CAR_RADIUS = 1.4;
-export const MURREE_SPAWN = { x: 0, z: 0, psi: 0 } as const;
+export const MURREE_SPAWN = { x: 0, z: 0, psi: -Math.PI / 2 } as const;
 
 type Cmd = { t: 'S'; len: number; g?: number; area?: AreaId } | { t: 'T'; deg: number; r: number; g?: number; area?: AreaId };
 type Kind = 'main' | 'street' | 'lane' | 'view' | 'pad';
@@ -63,6 +72,8 @@ interface RoadSpec {
   endOpen?: boolean;
   /** Bridge decks and tunnels, as distance ranges along the road. */
   zones?: Zone[];
+  /** Roads laid out from a control path (see murree-layout) instead of turtle commands. */
+  path?: PathDef;
 }
 
 export type ZoneKind = 'bridge' | 'tunnel';
@@ -73,60 +84,25 @@ export interface Zone {
 }
 
 const S = (len: number, g?: number, area?: AreaId): Cmd => ({ t: 'S', len, g, area });
-/** deg > 0 turns left, deg < 0 right. r is the radius of the constant-curvature part. */
-const T = (deg: number, r: number, g?: number, area?: AreaId): Cmd => ({ t: 'T', deg, r, g, area });
 
 /**
- * The road network. One main road climbs through four areas; side roads leave it at real junctions (their first sample sits on the
- * parent's edge at the parent's height). Hairpins use radius 22-24 m, everything is tangent-continuous and curvature changes gradually.
+ * The road network, from the owner's sketch (see murree-layout.ts): a lead-in from the start, a fork into Route A (hill road with two
+ * tunnels) and Route B (valley road with two bridges), both rejoining at the finish, then a short run-out. Every road is generated from a
+ * smooth control path, so all of them are tangent-continuous with gradually changing curvature.
  */
+const LAYOUT = murreeLayout();
 const SPECS: RoadSpec[] = [
+  { id: 'start', kind: 'main', widths: LAYOUT.lead.widths, start: { x: 0, z: 0, y: 0, psi: 0 }, area: 'approach', cmds: [], path: LAYOUT.lead },
+  { id: 'route-a', kind: 'main', widths: LAYOUT.a.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'forest', cmds: [], endOpen: true, path: LAYOUT.a },
+  { id: 'route-b', kind: 'main', widths: LAYOUT.b.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'town', cmds: [], endOpen: true, path: LAYOUT.b },
   {
-    id: 'main',
-    kind: 'main',
-    widths: [[0, 23], [1090, 23], [1160, 20], [1700, 20], [1790, 19], [3300, 19]],
-    start: { x: 0, z: -40, y: 0, psi: 0 },
-    g0: 0.01,
-    area: 'approach',
-    cmds: [
-      // A. Mountain approach: long climb, bends, two hairpins
-      S(40, 0.012), S(70, 0.05), T(40, 120, 0.06), S(80, 0.065), T(-70, 70, 0.07), S(60, 0.07), T(170, 22, 0.065), S(110, 0.07),
-      T(-170, 22, 0.065), S(120, 0.07), T(60, 90, 0.055), S(90, 0.045), T(-30, 150, 0.035), S(70, 0.03),
-      // B. Murree Town: Mall Road, nearly flat, gentle bends
-      S(60, 0.03, 'town'), S(80, 0.028, 'town'), T(25, 140, 0.03, 'town'), S(100, 0.03, 'town'), T(-40, 100, 0.03, 'town'), S(90, 0.03, 'town'), S(30, 0.04, 'town'),
-      // C. Forest mountain roads: winding, rolling grades, two more hairpins
-      S(60, 0.05, 'forest'), T(-75, 60, 0.065, 'forest'), S(80, 0.06, 'forest'), T(160, 24, 0.04, 'forest'), S(140, -0.02, 'forest'), T(-165, 24, -0.055, 'forest'),
-      S(130, -0.04, 'forest'), T(70, 80, 0.02, 'forest'), S(120, 0.06, 'forest'), T(-50, 90, 0.065, 'forest'), S(100, 0.03, 'forest'), T(40, 70, -0.03, 'forest'),
-      S(160, -0.05, 'forest'), T(-120, 45, 0.0, 'forest'), S(90, 0.05, 'forest'), T(100, 55, 0.04, 'forest'), S(100, 0.02, 'forest'),
-    ],
-    endOpen: true,
-    zones: [
-      { kind: 'bridge', s0: 690, s1: 760 },
-      { kind: 'bridge', s0: 889, s1: 955 },
-      { kind: 'bridge', s0: 1905, s1: 1970 },
-      { kind: 'bridge', s0: 2335, s1: 2435 },
-      { kind: 'tunnel', s0: 2108, s1: 2222 },
-      { kind: 'tunnel', s0: 2688, s1: 2828 },
-    ],
-  },
-  // Town: crossroads (left and right arms of Church Road) and a T junction (Hotel Lane)
-  { id: 'church-left', kind: 'street', widths: [[0, 17]], start: { parent: 'main', s: 1385, side: 1 }, area: 'town', cmds: [S(80), T(40, 45), S(70)] },
-  { id: 'church-right', kind: 'street', widths: [[0, 17]], start: { parent: 'main', s: 1385, side: -1 }, area: 'town', cmds: [S(100), T(-30, 50), S(50)] },
-  { id: 'hotel-lane', kind: 'street', widths: [[0, 16]], start: { parent: 'main', s: 1560, side: 1 }, area: 'town', cmds: [S(90), T(-55, 35), S(70)] },
-  // Approach lay-by (tea stall) and a forest logging track
-  { id: 'layby', kind: 'lane', widths: [[0, 16]], start: { parent: 'main', s: 330, side: -1 }, area: 'approach', cmds: [S(60)] },
-  { id: 'logging-track', kind: 'lane', widths: [[0, 15]], start: { parent: 'main', s: 2330, side: 1 }, area: 'forest', cmds: [S(70, 0.03), T(-50, 30, 0.04), S(60)] },
-  // D. Viewpoint: scenic exit road continuing from the end of the main road, ending in a wide stopping area
-  {
-    id: 'view-road',
-    kind: 'view',
-    widths: [[0, 17]],
-    start: { parent: 'main', s: -1, side: 0 },
+    id: 'finish-run',
+    kind: 'pad',
+    widths: [[0, 23], [30, 44]],
+    start: { parent: 'route-b', s: -1, side: 0 },
     area: 'viewpoint',
-    cmds: [S(80, 0.02), T(35, 60, 0.0), S(110, -0.01), T(-30, 80, 0.0), S(60, 0.0)],
-    endOpen: true,
+    cmds: [S(FINISH_RUNOUT, 0)],
   },
-  { id: 'view-pad', kind: 'pad', widths: [[0, 17], [8, 34]], start: { parent: 'view-road', s: -1, side: 0 }, area: 'viewpoint', cmds: [S(46, 0)] },
 ];
 
 export interface RoadPoint {
@@ -161,6 +137,13 @@ export interface Road {
   readonly startOpen: boolean;
   readonly endOpen: boolean;
   readonly zones: readonly Zone[];
+}
+
+export interface RiverPoint {
+  x: number;
+  z: number;
+  /** Height of the river bed (the water surface sits a little above it). */
+  bed: number;
 }
 
 export interface Proj {
@@ -204,6 +187,7 @@ function interpKeys(keys: Array<[number, number]>, s: number): number {
 
 /** Integrate one road from its commands: heading from a curvature profile with clothoid ramps, height from a continuous grade profile. */
 function generate(spec: RoadSpec, index: number, roads: Road[]): Road {
+  if (spec.path) return generatePath(spec, spec.path, index, roads);
   let parent: Road['parent'] = null;
   let x: number;
   let z: number;
@@ -283,6 +267,76 @@ function generate(spec: RoadSpec, index: number, roads: Road[]): Road {
     pts[0].g = spec.g0 ?? 0;
   }
   return { id: spec.id, index, kind: spec.kind, pts, length: s, parent, startOpen: parent !== null, endOpen: spec.endOpen === true, zones };
+}
+
+/** Monotone cubic (zero slope at both ends) through [u, y] keys. */
+function elevation(keys: Array<[number, number]>, u: number): number {
+  const n = keys.length;
+  if (u <= keys[0][0]) return keys[0][1];
+  if (u >= keys[n - 1][0]) return keys[n - 1][1];
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((keys[i + 1][1] - keys[i][1]) / (keys[i + 1][0] - keys[i][0]));
+  const m: number[] = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]);
+  let i = 0;
+  while (u > keys[i + 1][0]) i++;
+  const h = keys[i + 1][0] - keys[i][0];
+  const t = (u - keys[i][0]) / h;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * keys[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * keys[i + 1][1] + (t3 - t2) * h * m[i + 1];
+}
+
+function generatePath(spec: RoadSpec, def: PathDef, index: number, roads: Road[]): Road {
+  let parent: Road['parent'] = null;
+  if ('parent' in spec.start) {
+    const p = roads.find((r) => r.id === (spec.start as { parent: string }).parent);
+    if (!p) throw new Error(`road ${spec.id}: unknown parent`);
+    parent = { road: p.id, s: p.length, side: 0 };
+  }
+  const { pts: xz, length } = resample(splineSamples(def.ctrl, STEP), STEP);
+  const n = xz.length;
+  const ds = length / (n - 1);
+  // headings from the tangent, unwrapped; curvature from their change
+  const psi: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = xz[Math.max(0, i - 1)];
+    const b = xz[Math.min(n - 1, i + 1)];
+    let h = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    if (i > 0) while (h - psi[i - 1] > Math.PI) h -= 2 * Math.PI;
+    if (i > 0) while (h - psi[i - 1] < -Math.PI) h += 2 * Math.PI;
+    psi.push(h);
+  }
+  const zones: Zone[] = def.zones.map((z) => {
+    let best = 0;
+    let bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const d = Math.hypot(xz[i][0] - z.at[0], xz[i][1] - z.at[1]);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    const sc = best * ds;
+    return { kind: z.kind, s0: Math.round(sc - z.length / 2), s1: Math.round(sc + z.length / 2) };
+  });
+  const y: number[] = [];
+  for (let i = 0; i < n; i++) y.push(elevation(def.elev, (i * ds) / length));
+  const pts: RoadPoint[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = i * ds;
+    const zk = zones.find((q) => s >= q.s0 - 1e-6 && s <= q.s1 + 1e-6);
+    const zone = zk ? (zk.kind === 'bridge' ? 1 : 2) : 0;
+    let area: AreaId = def.areas[0][1];
+    for (const [from, a] of def.areas) if (s >= from) area = a;
+    const sh = zone === 1 ? BRIDGE_SHOULDER : zone === 2 ? TUNNEL_SHOULDER : area === 'town' ? TOWN_SHOULDER : SHOULDER;
+    const ip = Math.max(0, i - 2);
+    const in2 = Math.min(n - 1, i + 2);
+    const k = (psi[in2] - psi[ip]) / ((in2 - ip) * ds);
+    const g = (y[in2] - y[ip]) / ((in2 - ip) * ds);
+    pts.push({ x: xz[i][0], z: xz[i][1], y: y[i], psi: psi[i], s, hw: interpKeys(spec.widths, s) / 2, sh, plat: zone === 0 && area === 'town' ? TOWN_PLATEAU : 0, area, k, g, zone: zone as 0 | 1 | 2 });
+  }
+  return { id: spec.id, index, kind: spec.kind, pts, length, parent, startOpen: parent !== null, endOpen: spec.endOpen === true, zones };
 }
 
 /** Point on a road at distance s along it (linear between samples). */
@@ -404,9 +458,11 @@ class Network {
   private lotCells = new Map<number, number[]>();
   readonly signs: Sign[];
   readonly boulders: Boulder[];
-  readonly tower: { x: number; z: number; y: number };
+  readonly tower: { x: number; z: number; y: number } | null;
   readonly padCentre: { x: number; z: number; y: number; psi: number };
   readonly houses: Lot[];
+  readonly rivers: RiverPoint[][] = [];
+  readonly lift: { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; towers: Array<{ x: number; z: number; ground: number; top: number }> };
 
   constructor() {
     SPECS.forEach((sp, i) => this.roads.push(generate(sp, i, this.roads)));
@@ -426,48 +482,86 @@ class Network {
         let c = this.cells.get(key);
         if (!c) this.cells.set(key, (c = []));
         c.push(this.samples.length - 1);
-        if (i % 15 === 0) this.nodes.push({ x: p.x, z: p.z, y: p.y });
+        if (i % 30 === 0) this.nodes.push({ x: p.x, z: p.z, y: p.y });
       });
     }
     this.minX = minX;
     this.maxX = maxX;
     this.minZ = minZ;
     this.maxZ = maxZ;
-    // valleys and ridges placed relative to the roads
-    const main = this.roads[0];
-    const view = this.roads.find((r) => r.id === 'view-pad') as Road;
-    const vp = view.pts[view.pts.length - 1];
+    // valleys and ridges placed relative to the roads: a few broad hollows and knolls beside the two routes, and a hill over each tunnel
+    const finish = this.roads.find((r) => r.id === 'finish-run') as Road;
+    const vp = finish.pts[finish.pts.length - 1];
     this.padCentre = { x: vp.x, z: vp.z, y: vp.y, psi: vp.psi };
-    const side = (r: Road, s: number, off: number): { x: number; z: number } => {
-      const p = pointAt(r, s);
-      return { x: p.x + Math.cos(p.psi) * off, z: p.z - Math.sin(p.psi) * off };
-    };
-    const d1 = side(main, 420, 150);
-    const d2 = side(main, 2050, -170);
-    const d3 = side(main, 2700, 150);
-    const b1 = side(main, 700, -140);
-    const b2 = side(main, 1500, 170);
-    this.dips = [
-      { x: vp.x + Math.sin(vp.psi) * 110, z: vp.z + Math.cos(vp.psi) * 110, amp: -62, r: 125 },
-      { x: d1.x, z: d1.z, amp: -42, r: 95 },
-      { x: d2.x, z: d2.z, amp: -50, r: 105 },
-      { x: d3.x, z: d3.z, amp: -38, r: 90 },
-      { x: b1.x, z: b1.z, amp: 38, r: 80 },
-      { x: b2.x, z: b2.z, amp: 30, r: 75 },
-    ];
-    for (const q of main.zones) {
-      if (q.kind !== 'tunnel') continue;
-      const m = pointAt(main, (q.s0 + q.s1) / 2);
-      this.dips.push({ x: m.x, z: m.z, amp: 26, r: (q.s1 - q.s0) / 2 + 55 });
+    const dr = rng(0xd1d1);
+    for (const road of this.roads) {
+      if (road.kind === 'pad') continue;
+      for (let s = 600; s < road.length - 400; s += 650 + dr() * 300) {
+        const p = pointAt(road, s);
+        if (p.zone !== 0) continue;
+        const side = dr() < 0.5 ? 1 : -1;
+        const off = 130 + dr() * 60;
+        const valley = dr() < 0.65;
+        this.dips.push({ x: p.x + Math.cos(p.psi) * off * side, z: p.z - Math.sin(p.psi) * off * side, amp: valley ? -(35 + dr() * 25) : 25 + dr() * 15, r: 80 + dr() * 40 });
+      }
+      for (const q of road.zones) {
+        if (q.kind !== 'tunnel') continue;
+        const m = pointAt(road, (q.s0 + q.s1) / 2);
+        this.dips.push({ x: m.x, z: m.z, amp: 26, r: (q.s1 - q.s0) / 2 + 55 });
+      }
     }
-    const tw = side(main, 1500, 120);
-    this.tower = { x: tw.x, z: tw.z, y: 0 };
+    // rivers: resampled sketch polylines. The bed follows the land (a set depth below it), is smoothed, and is pinned a set depth below
+    // the deck under each bridge.
+    for (const poly of LAYOUT.rivers) {
+      const ptsR = resample(splineSamples(poly, 40), 20).pts;
+      let cross = 0;
+      let crossDeck = 0;
+      let bestD = Infinity;
+      for (const road of this.roads) for (const q of road.zones) {
+        if (q.kind !== 'bridge') continue;
+        const m = pointAt(road, (q.s0 + q.s1) / 2);
+        ptsR.forEach((pp, i) => {
+          const d = Math.hypot(pp[0] - m.x, pp[1] - m.z);
+          if (d < bestD) {
+            bestD = d;
+            cross = i;
+            crossDeck = m.y;
+          }
+        });
+      }
+      let bed = ptsR.map((pp) => this.terrainNoise(pp[0], pp[1]) - 14);
+      for (let pass = 0; pass < 4; pass++) bed = bed.map((_, i) => {
+        let sum = 0;
+        let cnt = 0;
+        for (let j = Math.max(0, i - 8); j <= Math.min(bed.length - 1, i + 8); j++) {
+          sum += bed[j];
+          cnt++;
+        }
+        return sum / cnt;
+      });
+      const crossBed = crossDeck - RIVER_BELOW_DECK;
+      this.rivers.push(
+        ptsR.map((pp, i) => {
+          if (i > cross) return { x: pp[0], z: pp[1], bed: crossBed - (i - cross) * 20 * 0.012 };
+          const pin = smooth(1 - ((cross - i) * 20) / 600);
+          return { x: pp[0], z: pp[1], bed: Math.min(bed[i] * (1 - pin) + crossBed * pin, this.terrainNoise(pp[0], pp[1]) - 3) };
+        }),
+      );
+    }
+    // both rivers spring from one apex: give them the same bed there and blend into their own profile
+    if (this.rivers.length > 1) {
+      const src = Math.min(...this.rivers.map((r) => r[0].bed));
+      for (const r of this.rivers) {
+        for (let i = 0; i < Math.min(12, r.length); i++) r[i].bed = Math.min(r[i].bed, src + (r[i].bed - src) * (i / 12));
+      }
+    }
+    this.tower = null;
+    this.lift = this.buildLift();
     this.lots = [];
     this.houses = [];
     this.signs = [];
     this.boulders = [];
     this.generateLots();
-    this.tower.y = this.terrainHeight(this.tower.x, this.tower.z);
     this.generateHouses();
     this.generateSigns();
     this.generateBoulders();
@@ -572,6 +666,85 @@ class Network {
     return h;
   }
 
+  /** Chairlift between the two rivers: straight cable from the lower to the upper station, towers about every 90 m, always well clear of ground and road. */
+  private buildLift(): MurreeNetwork['lift'] {
+    const [a, b] = murreeLayout().lift;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ux = (b[0] - a[0]) / len;
+    const uz = (b[1] - a[1]) / len;
+    const ground = (t: number): number => this.terrainHeight(a[0] + ux * len * t, a[1] + uz * len * t);
+    const n = Math.max(2, Math.round(len / 90));
+    // cable height at each support (0 and n are the stations): follows the ground at a safe height, never steeper than 0.5
+    const top: number[] = [];
+    for (let k = 0; k <= n; k++) top.push(ground(k / n) + (k === 0 || k === n ? LIFT_STATION : LIFT_CLEAR + 2));
+    const at = (t: number): number => {
+      const f = t * n;
+      const k = Math.min(n - 1, Math.floor(f));
+      return top[k] + (top[k + 1] - top[k]) * (f - k);
+    };
+    for (let it = 0; it < 60; it++) {
+      let changed = false;
+      for (let k = 0; k < n; k++) {
+        let worst = Infinity;
+        for (let q = 0; q <= 18; q++) {
+          const t = (k + q / 18) / n;
+          worst = Math.min(worst, at(t) - ground(t) - 3 * Math.sin((Math.PI * q) / 18));
+        }
+        if (worst < LIFT_CLEAR) {
+          top[k] += LIFT_CLEAR - worst;
+          top[k + 1] += LIFT_CLEAR - worst;
+          changed = true;
+        }
+      }
+      for (let k = 0; k < n; k++) {
+        const maxStep = 0.5 * (len / n);
+        if (top[k + 1] - top[k] > maxStep) { top[k] = top[k + 1] - maxStep; changed = true; }
+        if (top[k] - top[k + 1] > maxStep) { top[k + 1] = top[k] - maxStep; changed = true; }
+      }
+      if (!changed) break;
+    }
+    const y0 = top[0];
+    const y1 = top[n];
+    const towers: Array<{ x: number; z: number; ground: number; top: number }> = [];
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      towers.push({ x: a[0] + ux * len * t, z: a[1] + uz * len * t, ground: ground(t), top: top[k] });
+    }
+    return { x0: a[0], z0: a[1], y0, x1: b[0], z1: b[1], y1, towers };
+  }
+
+  /** Cut the river valley into the ground height h. w is how strongly the valley applies (0 on a road terrace). */
+  private riverCarve(h: number, x: number, z: number, w: number, underBridge: boolean, yRoad: number): number {
+    if (!this.rivers.length || w <= 0) return h;
+    const rv = this.nearRiver(x, z);
+    if (!rv || rv.d >= 140) return h;
+    let valley = rv.bed + Math.max(0, rv.d - RIVER_HALF) * RIVER_SLOPE;
+    if (underBridge) valley = Math.min(valley, yRoad - 4);
+    return h * (1 - w) + Math.min(h, valley) * w;
+  }
+
+  /** Nearest river centreline point: distance and bed height. */
+  nearRiver(x: number, z: number): { d: number; bed: number } | null {
+    let best = Infinity;
+    let bed = 0;
+    for (const rv of this.rivers) {
+      for (let i = 0; i + 1 < rv.length; i++) {
+        const a = rv[i];
+        const b = rv[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        let t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+        if (d < best) {
+          best = d;
+          bed = a.bed + (b.bed - a.bed) * t;
+        }
+      }
+    }
+    return best === Infinity ? null : { d: best, bed };
+  }
+
   /** Height of the ground at any point: road level on and beside the roads, blending into the hills. Also the height trees and buildings stand on. */
   terrainHeight(x: number, z: number): number {
     const noise = this.terrainNoise(x, z);
@@ -595,7 +768,7 @@ class Network {
         }
       }
     }
-    if (!near) return noise;
+    if (!near) return this.riverCarve(noise, x, z, 1, false, 0);
     // average the road height over the samples about as close as the nearest one: smooth where two road legs are equally near
     let sw = 0;
     let sy = 0;
@@ -621,15 +794,18 @@ class Network {
     const t = smooth((dmin - flat) / width);
     let h = yRoad * (1 - t) + noise * t;
     const zr = this.roads[nearRoad];
+    let underBridge = false;
     if (zr.zones.length) {
       // continuous distance along the road at this point
       const sc = near.s + (x - near.x) * Math.sin(near.psi) + (z - near.z) * Math.cos(near.psi);
       for (const q of zr.zones) {
         if (sc < q.s0 || sc > q.s1) continue;
         if (q.kind === 'tunnel') h = Math.max(h, yRoad + TUNNEL_HILL * (1 - smooth((dmin - 13) / 26)));
-        else h = Math.min(h, yRoad - (BRIDGE_DEPTH + fbm(x * 0.05, z * 0.05) * 4) * (1 - smooth((dmin - 11) / 24)));
+        else underBridge = dmin < 60;
       }
     }
+    // the road terrace stays put except under a bridge, where the valley opens up beneath the deck
+    h = this.riverCarve(h, x, z, underBridge ? 1 : smooth((dmin - flat - 4) / 18), underBridge, yRoad);
     return h;
   }
 
@@ -752,10 +928,12 @@ class Network {
   /** Small hillside houses on the slopes above the town, standing off the roads. */
   private generateHouses(): void {
     const r = rng(0x486f);
-    const main = this.roads[0];
-    for (let n = 0; n < 220 && this.houses.length < 46; n++) {
-      const s = 1230 + r() * 560;
-      const p = pointAt(main, s);
+    const towns = this.roads.filter((rd) => rd.pts.some((p) => p.area === 'town') && rd.kind !== 'pad');
+    for (let n = 0; n < 260 && this.houses.length < 40; n++) {
+      const road = towns[Math.floor(r() * towns.length)];
+      const s = 150 + r() * Math.min(road.length - 150, 1100);
+      const p = pointAt(road, s);
+      if (p.area !== 'town') continue;
       const side = r() < 0.55 ? 1 : -1;
       const off = p.hw + p.sh + p.plat + 16 + r() * 60;
       const x = p.x + side * Math.cos(p.psi) * off + (r() - 0.5) * 10;
@@ -779,7 +957,7 @@ class Network {
         balconyColour: plan.accent,
         signColour: plan.sign,
         hasBalcony: false,
-        roadId: 'main',
+        roadId: road.id,
         side,
       };
       if (this.houses.some((h) => Math.hypot(h.x - x, h.z - z) < 14)) continue;
@@ -837,12 +1015,10 @@ class Network {
     for (const h of this.houses) {
       if (Math.hypot(h.x - x, h.z - z) < Math.max(h.w, h.d) * 0.7 + margin) return true;
     }
-    const t = this.tower;
-    return Math.hypot(t.x - x, t.z - z) < 6 + margin;
+    return false;
   }
 
   private generateSigns(): void {
-    const main = this.roads[0];
     const add = (road: Road, s: number, side: 1 | -1, kind: Sign['kind']): void => {
       const p = pointAt(road, s);
       const off = p.hw + p.sh + 0.9;
@@ -871,11 +1047,14 @@ class Network {
         } else i++;
       }
     }
-    add(main, 150, -1, 'speed');
-    add(main, 1000, -1, 'steep');
-    add(main, 1160, -1, 'speed');
-    add(main, 1760, 1, 'speed');
-    add(main, 2250, -1, 'steep');
+    const ra = this.roadById('route-a');
+    const rb = this.roadById('route-b');
+    add(this.roadById('start'), 80, -1, 'speed');
+    add(ra, 260, -1, 'speed');
+    add(rb, 260, -1, 'speed');
+    add(rb, rb.length - 2400, -1, 'speed');
+    add(ra, ra.length - 2400, -1, 'speed');
+    for (let i = this.signs.length - 1; i >= 0; i--) if (this.excessAt(this.signs[i].x, this.signs[i].z) < 0.3) this.signs.splice(i, 1);
   }
 
   private generateBoulders(): void {
