@@ -1,4 +1,5 @@
 import { C_JOIN_S } from '../game/murree-layout';
+import { getActiveProgress } from '../game/murree-checkpoints';
 import type { MurreeNetwork, Proj, Road } from '../game/murree-map';
 
 /** What the map needs to know about the car. psi is the heading: forward = (sin psi, cos psi), left = (cos psi, -sin psi). */
@@ -178,8 +179,9 @@ function drawFlag(c: CanvasRenderingContext2D, x: number, y: number, colour: str
 }
 
 function drawMap(c: CanvasRenderingContext2D, d: MapData, v: View, full: boolean, car: MapCar): void {
-  const roadPx = full ? Math.max(3.5, Math.min(14, 21 * v.scale)) : 3.6;
-  const casing = roadPx + (full ? 2.5 : 2);
+  // the full map draws the roads a little heavier than true width so the three routes stay easy to tell apart
+  const roadPx = full ? Math.max(5.5, Math.min(18, 32 * v.scale)) : 3.6;
+  const casing = roadPx + (full ? 3 : 2);
   for (const r of d.rivers) stroke(c, v, r, full ? Math.max(3, Math.min(16, 14 * v.scale)) : 3, COLOUR.river);
   for (const r of d.roads) stroke(c, v, r, casing, COLOUR.casing);
   for (const r of d.roads) stroke(c, v, r, roadPx, roadColour(r.id));
@@ -191,6 +193,28 @@ function drawMap(c: CanvasRenderingContext2D, d: MapData, v: View, full: boolean
   for (const f of d.flyovers) {
     stroke(c, v, f, roadPx + 4, '#ffffff');
     stroke(c, v, f, roadPx, COLOUR.c);
+  }
+  const pr = getActiveProgress();
+  if (pr) {
+    const cur = pr.route;
+    for (const cp of pr.layout.all) {
+      if (cp.kind === 'finish' && cp.routes[0] !== (cur ?? 'a')) continue;
+      if (cur && !cp.routes.includes(cur)) {
+        if (!full) continue;
+      }
+      const [x, y] = toScreen(v, cp.x, cp.z);
+      if (x < -10 || y < -10 || x > v.w + 10 || y > v.h + 10) continue;
+      const st = pr.status(cp);
+      const mine = !cur || cp.routes.includes(cur);
+      const r = (full ? 4.2 : 3) * (st === 1 ? 1.5 : 1);
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fillStyle = st === 2 ? '#2cff7a' : mine ? '#ff3b4d' : 'rgba(255,59,77,0.4)';
+      c.fill();
+      c.lineWidth = st === 1 ? 2.2 : 1.4;
+      c.strokeStyle = st === 1 ? '#ffffff' : 'rgba(8,10,14,0.9)';
+      c.stroke();
+    }
   }
   stroke(c, v, d.lift, full ? 2 : 1.5, COLOUR.lift, [5, 4]);
   if (full) for (const t of d.liftTowers) {

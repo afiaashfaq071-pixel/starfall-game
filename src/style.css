@@ -746,3 +746,16 @@ body:not([data-screen='game']) #map-full {
 #tod-label[hidden] {
   display: none;
 }
+
+/* ---- Murree checkpoints HUD ---- */
+#cp-hud { position: fixed; left: 12px; top: 200px; z-index: 6; pointer-events: none; font: 700 12px/1.25 system-ui, sans-serif; color: #f1f5f9; text-shadow: 0 1px 3px rgba(0,0,0,.8); letter-spacing: .06em; display: none; }
+#cp-hud .cp-route { font-size: 11px; opacity: .8; text-transform: uppercase; }
+#cp-hud .cp-count { font-size: 17px; letter-spacing: .04em; }
+#cp-hud .cp-bar { margin-top: 4px; width: 132px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; }
+#cp-hud .cp-bar > i { display: block; height: 100%; width: 0; background: #2cff7a; transition: width .3s; }
+#cp-hud .cp-next { margin-top: 3px; font-size: 11px; opacity: .8; }
+#cp-toast { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -6px); z-index: 7; pointer-events: none; padding: 10px 22px; border-radius: 10px; background: rgba(8,10,14,.72); border: 1px solid rgba(255,255,255,.18); font: 800 20px/1.2 system-ui, sans-serif; letter-spacing: .08em; color: #2cff7a; text-align: center; opacity: 0; transition: opacity .25s, transform .25s; }
+#cp-toast.show { opacity: 1; transform: translate(-50%, 0); }
+#cp-toast.warn { color: #ff8a8f; }
+#cp-toast small { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: #e6ebf0; letter-spacing: .04em; }
+@media (max-height: 460px) { #cp-hud { top: 176px; } #cp-toast { font-size: 16px; top: 30%; } }

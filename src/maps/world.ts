@@ -65,6 +65,8 @@ export interface MapWorld {
   spawn: SpawnPoint;
   ground: GroundQuery;
   collision: CollisionWorld;
+  /** Where a restart puts the car, if not at `spawn` (Murree: the last checkpoint taken). */
+  respawn?: () => SpawnPoint;
   /** Present only when the map has a gradient sky, ridges, clouds or precipitation. */
   environment?: MapEnvironmentRuntime;
 }

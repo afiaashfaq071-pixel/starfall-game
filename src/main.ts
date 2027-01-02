@@ -1,3 +1,5 @@
+import { getActiveProgress } from './game/murree-checkpoints';
+import { CheckpointHud } from './ui/checkpoint-hud';
 import './style.css';
 import './ui/ui.css';
 import { GameLoop } from './core/loop';
@@ -127,6 +129,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
   game.effects.enabled = fxOn;
   view.attachEffects(game.effects);
   const hud = new Hud();
+  const cpHud = new CheckpointHud();
   const minimap = new Minimap();
   let pausedByMap = false;
   minimap.onToggle = (open) => {
@@ -229,6 +232,7 @@ function buildApp(opts: { onPauseRequest?: () => void } = {}): App {
           view.snapCamera(game.state);
         }
         hud.update(t0, game);
+        cpHud.update(t0, getActiveProgress());
         minimap.update(t0, game.state, runtime.current?.def.id ?? null);
         view.ground = game.ground;
         view.draw(game.prev, game.state, alpha, frameMs, (game.brakeLit || hud.shiftFlash(t0)) && !game.paused, !game.paused);

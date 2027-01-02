@@ -24,6 +24,8 @@ export class Game {
   ground: GroundQuery = new FlatGround();
   private readonly gs = newGroundSample();
   spawn: SpawnPoint = { x: 0, z: 0, psi: 0 };
+  /** Map-specific restart position (e.g. the last checkpoint), or null to restart at `spawn`. */
+  respawn: (() => SpawnPoint) | null = null;
   paused = false;
   wallHits = 0;
   /** Increments on every reset so views can snap their camera. */
@@ -38,7 +40,7 @@ export class Game {
   update(dt: number, input: GameInput): void {
     if (input.pausePressed) this.paused = !this.paused;
     if (input.resetPressed && !this.paused) {
-      this.resetToSpawn();
+      this.resetToSpawn(true);
       return;
     }
     copyState(this.state, this.prev);
@@ -59,6 +61,7 @@ export class Game {
     this.collision = world.collision;
     this.ground = world.ground;
     this.spawn = world.spawn;
+    this.respawn = world.respawn ?? null;
     if (resetCar) this.resetToSpawn();
   }
 
@@ -66,11 +69,12 @@ export class Game {
   retry(): void {
     this.paused = false;
     this.wallHits = 0;
-    this.resetToSpawn();
+    this.resetToSpawn(true);
   }
 
-  private resetToSpawn(): void {
-    resetState(this.state, this.spawn.x, this.spawn.z, this.spawn.psi);
+  private resetToSpawn(restart = false): void {
+    const sp = restart && this.respawn ? this.respawn() : this.spawn;
+    resetState(this.state, sp.x, sp.z, sp.psi);
     copyState(this.state, this.prev);
     this.score.reset();
     this.effects.clear();

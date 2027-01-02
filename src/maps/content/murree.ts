@@ -1,4 +1,7 @@
+import { buildCheckpoints, MurreeProgress, setActiveProgress } from '../../game/murree-checkpoints';
 import { MURREE_SPAWN, murreeNetwork } from '../../game/murree-map';
+import { browserStorage } from '../../save/best-score';
+import { buildCheckpointArches } from '../../render/checkpoints-view';
 import { Traffic } from '../../game/traffic';
 import { collideWithTraffic } from '../../game/traffic-collision';
 import type { VehicleState } from '../../game/vehicle';
@@ -29,11 +32,16 @@ const content: MapContent = {
     const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10], 'finish-road': [1, 2, 2], 'route-c': [6, 8, 10] };
     const draw = ctx.quality.textureMaxSize >= 512 ? 300 : 220;
     const traffics = ['start', 'route-a', 'route-b', 'route-c', 'finish-road'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
+    const progress = new MurreeProgress(net, buildCheckpoints(net), browserStorage());
+    setActiveProgress(progress);
+    (globalThis as { __murreeProgress?: unknown }).__murreeProgress = progress;
+    const arches = buildCheckpointArches(ctx, progress);
     const environment: MapEnvironmentRuntime = {
       update(dt, cx, cy, cz, car) {
         base?.update(dt, cx, cy, cz);
         scene.update(cx, cz);
         waterLift.update(dt);
+        arches.update(dt, cx, cz);
         for (const t of traffics) t.update(Math.min(dt, 0.1), cx, cz, car);
       },
       describe: () => base?.describe() ?? NO_ENV,
@@ -50,7 +58,9 @@ const content: MapContent = {
       resolveVehicle: (s: VehicleState) => {
         let hit = false;
         for (const t of traffics) if (collideWithTraffic(s, t.traffic.cars)) hit = true;
-        return net.collide(s) || hit;
+        const wall = net.collide(s) || hit;
+        progress.step(s);
+        return wall;
       },
     };
     (globalThis as { __murreeStats?: () => unknown }).__murreeStats = scene.stats;
@@ -60,8 +70,10 @@ const content: MapContent = {
       delete (globalThis as { __murreeStats?: () => unknown }).__murreeStats;
       delete (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic;
       delete (globalThis as { __murreeNet?: unknown }).__murreeNet;
+      setActiveProgress(null);
+      delete (globalThis as { __murreeProgress?: unknown }).__murreeProgress;
     });
-    return { spawn: { ...MURREE_SPAWN }, ground, collision, environment };
+    return { spawn: { ...MURREE_SPAWN }, ground, collision, environment, respawn: () => progress.respawn() };
   },
 };
 export default content;

@@ -30,6 +30,19 @@ const SPOTS = JSON.parse(process.env.SPOTS || '[]');
     }
   }
   // minimap and full-screen map (tap to open, close button, pauses while open)
+  if (process.env.CP) {
+    // checkpoints: drive through the first Route A arch (CP = [x, z, psi, y] a few metres before it)
+    const [cx, cz, cpsi, cy] = JSON.parse(process.env.CP);
+    await page.evaluate(() => { localStorage.removeItem('gripline.murree.progress'); globalThis.__murreeProgress.done.clear(); globalThis.__murreeProgress.done.add(0); });
+    await page.evaluate(([x, z, psi, y]) => { globalThis.__murreeNet.hintY = y; const g = window.__game; for (const st of [g.state, g.prev]) { st.x = x; st.z = z; st.psi = psi; st.u = 16; st.w = 0; st.r = 0; } }, [cx, cz, cpsi, cy]);
+    await page.waitForTimeout(2200);
+    const r1 = await page.evaluate(() => { const p = globalThis.__murreeProgress; return { done: p.done.size, route: p.route, hud: document.getElementById('cp-hud')?.innerText || '' }; });
+    check('driving through an arch completes exactly one checkpoint and the HUD shows the count', r1.done === 2 && r1.route === 'a' && /Checkpoint 2 \/ 13/.test(r1.hud), JSON.stringify(r1));
+    await page.evaluate(() => window.__game.retry());
+    await page.waitForTimeout(600);
+    const r2 = await page.evaluate(() => { const s = window.__game.state; return { x: s.x, z: s.z, done: globalThis.__murreeProgress.done.size, saved: localStorage.getItem('gripline.murree.progress') }; });
+    check('restart keeps the checkpoints and puts the car just past the last one', r2.done === 2 && Math.hypot(r2.x - cx, r2.z - cz) < 60 && /"last":1/.test(r2.saved), JSON.stringify(r2));
+  }
   check('minimap is shown on Murree with a distance readout', await page.evaluate(() => { const m = document.querySelector('#minimap'); return !!m && !m.hidden && /km|m$|Finish/.test(m.querySelector('.mm-readout').textContent); }));
   await page.tap('#minimap');
   await page.waitForTimeout(600);
