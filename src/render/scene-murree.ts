@@ -221,9 +221,9 @@ interface TierPlan {
   detail: 0 | 1 | 2;
 }
 function planFor(textureMaxSize: number): TierPlan {
-  if (textureMaxSize >= 1024) return { grid: 32, treeSpacing: 5.5, facadePx: 256, detail: 2 };
-  if (textureMaxSize >= 512) return { grid: 24, treeSpacing: 7, facadePx: 128, detail: 1 };
-  return { grid: 16, treeSpacing: 9, facadePx: 64, detail: 0 };
+  if (textureMaxSize >= 1024) return { grid: 32, treeSpacing: 3.6, facadePx: 256, detail: 2 };
+  if (textureMaxSize >= 512) return { grid: 24, treeSpacing: 4.6, facadePx: 128, detail: 1 };
+  return { grid: 16, treeSpacing: 6.2, facadePx: 64, detail: 0 };
 }
 export const CHUNK = 96;
 
@@ -305,21 +305,31 @@ function tint(g: BufferGeometry, hex: number, top?: number): BufferGeometry {
   g.setAttribute('color', new BufferAttribute(arr, 3));
   return g;
 }
-function pineHi(): BufferGeometry {
-  const trunk = tint(new CylinderGeometry(0.2, 0.32, 2.4, 5).translate(0, 1.2, 0), 0x4a3526);
-  const c1 = tint(new ConeGeometry(2.5, 3.4, 7).translate(0, 3.5, 0), 0x1f3d25, 0x2b5030);
-  const c2 = tint(new ConeGeometry(2.0, 3.1, 7).translate(0, 5.3, 0), 0x21432a, 0x305a36);
-  const c3 = tint(new ConeGeometry(1.4, 2.9, 7).translate(0, 7.0, 0), 0x24482d, 0x38663d);
-  return mergeGeos([trunk, c1, c2, c3]);
+/** A layered fir: a bark trunk and stacked, slightly twisted skirts of needles, darker under each skirt and lighter at its tip. */
+function pineHi(tiers: number): BufferGeometry {
+  const parts: BufferGeometry[] = [tint(new CylinderGeometry(0.18, 0.34, 2.6, 6).translate(0, 1.3, 0), 0x4a3526, 0x5a4330)];
+  for (let i = 0; i < tiers; i++) {
+    const k = i / Math.max(1, tiers - 1);
+    const r = 2.9 - 1.95 * k;
+    const h = 3.0 - 0.6 * k;
+    const y = 2.6 + (i * 4.6) / Math.max(1, tiers - 1) + h * 0.35;
+    const g = new ConeGeometry(r, h, 8).rotateY(i * 0.7).translate(0, y, 0);
+    parts.push(tint(g, 0x16301d + (i % 2) * 0x030803, 0x2f5a33 + Math.round(k * 0x0a1208)));
+  }
+  return mergeGeos(parts);
 }
+/** A broadleaf tree: forked trunk and a crown of several rounded leaf masses, darker inside and lighter on top. */
 function broadHi(): BufferGeometry {
-  const trunk = tint(new CylinderGeometry(0.22, 0.34, 3, 5).translate(0, 1.5, 0), 0x5a4531);
-  const b1 = tint(new IcosahedronGeometry(2.3, 0).scale(1, 0.85, 1).translate(0, 4.3, 0), 0x3f6a2e, 0x5f8a3a);
-  const b2 = tint(new IcosahedronGeometry(1.6, 0).translate(1.1, 5.6, 0.4), 0x477432, 0x6b9442);
-  return mergeGeos([trunk, b1, b2]);
+  const trunk = tint(new CylinderGeometry(0.22, 0.38, 3.2, 6).translate(0, 1.6, 0), 0x5a4531, 0x6a5540);
+  const limb = tint(new CylinderGeometry(0.1, 0.2, 2, 5).rotateZ(-0.6).translate(0.7, 3.8, 0), 0x5a4531);
+  const b1 = tint(new IcosahedronGeometry(2.4, 1).scale(1, 0.85, 1).translate(0, 4.6, 0), 0x355d29, 0x5f8a3a);
+  const b2 = tint(new IcosahedronGeometry(1.7, 1).translate(1.5, 5.6, 0.5), 0x3d6b2d, 0x6b9442);
+  const b3 = tint(new IcosahedronGeometry(1.5, 1).translate(-1.3, 5.2, -0.7), 0x386229, 0x5c8a3a);
+  const b4 = tint(new IcosahedronGeometry(1.3, 1).translate(0.2, 6.4, -0.3), 0x44742f, 0x74a046);
+  return mergeGeos([trunk, limb, b1, b2, b3, b4]);
 }
 function treeLo(): BufferGeometry {
-  return tint(new ConeGeometry(2.2, 8.4, 5).translate(0, 4.2, 0), 0x233f28, 0x2f5434);
+  return mergeGeos([tint(new ConeGeometry(2.6, 5.2, 6).translate(0, 3.2, 0), 0x1c3822, 0x2b5030), tint(new ConeGeometry(1.7, 4.6, 6).translate(0, 6.4, 0), 0x21432a, 0x356038)]);
 }
 
 /* -------------------------------------------------------------------------------------------------------------- chunks */
@@ -390,14 +400,14 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
     facade: res.shared('murree.facade', () => new MeshLambertMaterial({ vertexColors: true, map: res.shared('murree.facade.tex', () => facadeTexture(plan.facadePx)) })),
     trees: res.shared('murree.trees', () => new MeshLambertMaterial({ vertexColors: true })),
   };
-  const geoPine = res.own(pineHi());
+  const geoPine = res.own(pineHi(plan.detail >= 2 ? 6 : plan.detail === 1 ? 5 : 4));
   const geoBroad = res.own(broadHi());
   const geoLo = res.own(treeLo());
 
   const root = addOwned(ctx, new Group());
   root.name = 'murree';
   // one hemisphere light: cool sky from above, warm wet-street bounce from below (a soft stand-in for light bouncing off the road)
-  root.add(new HemisphereLight(0xaab8c8, 0x6a5f55, 0.3));
+  root.add(new HemisphereLight(0xb4c4d4, 0x6f6457, 0.5));
 
   // ---- bucket every placed thing by chunk
   const chunks = new Map<string, Chunk>();
@@ -612,10 +622,12 @@ export function buildMurreeScene(ctx: BuildContext): MurreeScene {
         const a = t.tone * 6.283;
         const ca = Math.cos(a) * s;
         const sa = Math.sin(a) * s;
-        m.set(ca, 0, sa, t.x, 0, s, 0, t.y - 0.25, -sa, 0, ca, t.z, 0, 0, 0, 1);
+        const sy = s * (0.9 + 0.4 * ((t.tone * 7.13) % 1)); // taller and shorter trees
+        m.set(ca, 0, sa, t.x, 0, sy, 0, t.y - 0.25, -sa, 0, ca, t.z, 0, 0, 0, 1);
         im.setMatrixAt(i, m);
         const k = 0.8 + t.tone * 0.4;
-        col.setRGB(k, k * (0.96 + t.tone * 0.08), k);
+        const hue = (t.tone * 13.7) % 1;
+        col.setRGB(k * (0.9 + hue * 0.2), k * (0.95 + t.tone * 0.1), k * (0.86 + (1 - hue) * 0.08));
         im.setColorAt(i, col);
       });
       im.instanceMatrix.needsUpdate = true;

@@ -1222,7 +1222,7 @@ class Network {
         if (!this.project(x, z, pr)) continue;
         const area = this.roads[pr.road].pts[pr.k - this.base[pr.road]].area;
         const dens = fbm(x * 0.011 + 3, z * 0.011 - 8);
-        const thr = area === 'forest' ? 0.3 : area === 'approach' ? 0.38 : area === 'viewpoint' ? 0.46 : 0.58;
+        const thr = area === 'forest' ? 0.2 : area === 'approach' ? 0.3 : area === 'viewpoint' ? 0.4 : 0.52;
         if (dens < thr) continue;
         const clear = area === 'town' ? 4 : 3.2;
         if (pr.excess < clear + 1.5 * scale) continue;

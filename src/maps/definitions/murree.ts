@@ -15,8 +15,8 @@ export const murree: MapDefinition = {
   weather: { kind: 'rain', decision: 'confirmed', intensity: 0.4, cloudCover: 0.9 },
   // Overcast grey sky, soft cool light, short visibility, green hills behind, wet dark ground.
   lighting: {
-    ambient: { color: 0xe4eaf0, intensity: 1.45 },
-    sun: { color: 0xe3e8ee, intensity: 1.0, position: [2, 9, 3] },
+    ambient: { color: 0xe8eef4, intensity: 1.7 },
+    sun: { color: 0xe8ecf1, intensity: 1.2, position: [2, 9, 3] },
     provisional: false,
   },
   sky: {
