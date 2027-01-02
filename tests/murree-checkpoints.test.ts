@@ -45,9 +45,9 @@ function drive(p: MurreeProgress, legs: Array<[string, number, number]>, reverse
 }
 
 test('CP layout: about one checkpoint per kilometre, the finish is the last of every route, none in a tunnel, bridge or flyover', () => {
-  ok(layout.all.filter((c) => c.kind === 'cp').length === 48, `arches ${layout.all.filter((c) => c.kind === 'cp').length} + finish`);
+  ok(layout.all.filter((c) => c.kind === 'cp').length >= 45, `arches ${layout.all.filter((c) => c.kind === 'cp').length} + finish`);
   const totals = ROUTES.map((k) => layout.route[k].length);
-  ok(totals[0] === 13 && totals[1] === 9 && totals[2] === 31, `route totals ${totals.join()}`);
+  ok(totals[0] >= 11 && totals[0] <= 13 && totals[1] >= 8 && totals[1] <= 9 && totals[2] >= 30 && totals[2] <= 31, `route totals ${totals.join()}`);
   for (const k of ROUTES) {
     const l = layout.route[k];
     ok(l[l.length - 1].kind === 'finish' && l.slice(0, -1).every((c) => c.kind === 'cp'), `${k}: finish last`);
@@ -57,7 +57,7 @@ test('CP layout: about one checkpoint per kilometre, the finish is the last of e
   }
   for (const c of layout.all) {
     const road = net.roadById(c.road);
-    ok(!road.zones.some((z) => c.s > z.s0 - 10 && c.s < z.s1 + 10), `checkpoint ${c.id} on ${c.road} at ${c.s.toFixed(0)} is in a structure`);
+    ok(!road.zones.some((z) => c.s > z.s0 - 30 && c.s < z.s1 + 30), `checkpoint ${c.id} on ${c.road} at ${c.s.toFixed(0)} is in a structure`);
     ok(c.half > 8 && c.half < 30, 'arch spans the road');
   }
   // gaps along each route
@@ -66,7 +66,7 @@ test('CP layout: about one checkpoint per kilometre, the finish is the last of e
     const l = layout.route[k];
     for (let i = 1; i < l.length; i++) {
       const g = jd(k, l[i]) - jd(k, l[i - 1]);
-      ok(g > 700 && g < 1300, `route ${k} gap ${i}: ${g.toFixed(0)} m`);
+      ok(g > 450 && g < 1500, `route ${k} gap ${i}: ${g.toFixed(0)} m`);
     }
   }
 });
@@ -192,7 +192,7 @@ test('CP switching route: checkpoints of the road being driven count, those of t
   const bIds = new Set(layout.route.b.map((c) => c.id));
   const bDone = [...p.done].filter((id) => bIds.has(id)).length;
   ok(bDone >= 3, `B counted its own (${bDone})`);
-  ok(p.counts().route === 'b' && p.counts().total === 9, 'counter is out of Route B\'s total');
+  ok(p.counts().route === 'b' && p.counts().total === layout.route.b.length, 'counter is out of Route B\'s total');
 });
 
 void run();

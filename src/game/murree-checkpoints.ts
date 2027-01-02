@@ -30,20 +30,43 @@ export interface CheckpointLayout {
 
 /** Distance from a zone (tunnel, bridge, flyover) a checkpoint keeps, and the furthest it is moved to get there (m). */
 const ZONE_CLEAR = 45;
-const ZONE_SEARCH = 320;
 /** Where the shared start checkpoint and the finish line sit. */
 const START_CP_S = 400;
 const FINISH_S = FINISH_RUNOUT - 20;
 
-/** Move a distance along a road out of every structure (and off the short, flared junction mouths). */
+/** Move a distance along a road out of every structure: to the nearer side of it (a long tunnel or bridge simply leaves a longer gap). */
 function clearOfZones(road: Road, s: number): number {
-  const bad = (q: number): boolean => road.zones.some((z) => q > z.s0 - ZONE_CLEAR && q < z.s1 + ZONE_CLEAR);
-  if (!bad(s)) return s;
-  for (let d = 10; d <= ZONE_SEARCH; d += 10) {
-    if (s - d > 150 && !bad(s - d)) return s - d;
-    if (s + d < road.length - 150 && !bad(s + d)) return s + d;
+  for (const z of road.zones) {
+    if (s > z.s0 - ZONE_CLEAR && s < z.s1 + ZONE_CLEAR) return s - z.s0 < z.s1 - s ? z.s0 - ZONE_CLEAR - 5 : z.s1 + ZONE_CLEAR + 5;
   }
   return s;
+}
+
+/** About every kilometre from `first` to `margin` before the end of the road, none inside a structure, with no gap stretched beyond what a long structure forces. */
+function spread(road: Road, first: number, margin: number): number[] {
+  const span = road.length - first - margin;
+  const m = Math.round(span / 1000) + 1;
+  const out: number[] = [];
+  for (let i = 0; i < m; i++) {
+    const want = first + (span * i) / (m - 1);
+    let at = clearOfZones(road, want);
+    const last = out.length ? out[out.length - 1] : -1e9;
+    if (at - last < 500) {
+      // two landed on the same side of a long structure: the second goes to its far end
+      const z = road.zones.find((q) => want > q.s0 - 300 && want < q.s1 + 300);
+      at = z && z.s1 + ZONE_CLEAR + 5 - last >= 500 ? z.s1 + ZONE_CLEAR + 5 : last;
+      if (at === last) continue;
+    }
+    out.push(at);
+  }
+  // a gap stretched past 1.3 km by a structure: bring the checkpoint before it up to the structure's mouth
+  for (let i = 1; i < out.length; i++) {
+    if (out[i] - out[i - 1] <= 1300) continue;
+    const z = road.zones.find((q) => q.s0 > out[i - 1] && q.s1 < out[i]);
+    const to = z ? z.s0 - ZONE_CLEAR - 5 : 0;
+    if (z && to - out[i - 1] > 0 && (i < 2 || to - out[i - 2] < 1350)) out[i - 1] = to;
+  }
+  return out;
 }
 
 /**
@@ -66,10 +89,7 @@ export function buildCheckpoints(net: MurreeNetwork): CheckpointLayout {
   const plan: Record<RouteKey, [string, number, number]> = { a: ['route-a', 700, 500], b: ['route-b', 700, 500], c: ['route-c', 900, 750] };
   for (const k of ROUTES) {
     const [id, first, margin] = plan[k];
-    const road = net.roadById(id);
-    const span = road.length - first - margin;
-    const m = Math.round(span / 1000) + 1;
-    for (let i = 0; i < m; i++) own[k].push(make(id, clearOfZones(road, first + (span * i) / (m - 1)), 'cp', [k]));
+    for (const at of spread(net.roadById(id), first, margin)) own[k].push(make(id, at, 'cp', [k]));
   }
   const finish: Record<RouteKey, Checkpoint> = { a: make('finish-run', FINISH_S, 'finish', ['a']), b: make('finish-run', FINISH_S, 'finish', ['b']), c: make('finish-run', FINISH_S, 'finish', ['c']) };
   const route = { a: [startCp, ...own.a, finish.a], b: [startCp, ...own.b, finish.b], c: [startCp, ...own.c, finish.c] };

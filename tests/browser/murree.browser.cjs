@@ -37,7 +37,7 @@ const SPOTS = JSON.parse(process.env.SPOTS || '[]');
     await page.evaluate(([x, z, psi, y]) => { globalThis.__murreeNet.hintY = y; const g = window.__game; for (const st of [g.state, g.prev]) { st.x = x; st.z = z; st.psi = psi; st.u = 16; st.w = 0; st.r = 0; } }, [cx, cz, cpsi, cy]);
     await page.waitForTimeout(2200);
     const r1 = await page.evaluate(() => { const p = globalThis.__murreeProgress; return { done: p.done.size, route: p.route, hud: document.getElementById('cp-hud')?.innerText || '' }; });
-    check('driving through an arch completes exactly one checkpoint and the HUD shows the count', r1.done === 2 && r1.route === 'a' && /Checkpoint 2 \/ 13/.test(r1.hud), JSON.stringify(r1));
+    check('driving through an arch completes exactly one checkpoint and the HUD shows the count', r1.done === 2 && r1.route === 'a' && /Checkpoint 2 \/ \d+/.test(r1.hud), JSON.stringify(r1));
     await page.evaluate(() => window.__game.retry());
     await page.waitForTimeout(600);
     const r2 = await page.evaluate(() => { const s = window.__game.state; return { x: s.x, z: s.z, done: globalThis.__murreeProgress.done.size, saved: localStorage.getItem('gripline.murree.progress') }; });

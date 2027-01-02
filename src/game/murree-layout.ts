@@ -154,8 +154,8 @@ const world = (l: ReadonlyArray<[number, number]>): XZ[] => l.map(([x, y]) => sk
 const C_CROSS: XZ[] = [[-3700, 1170], [-5400, -1670], [-5350, -2180]];
 /** Height keys for Route C by fraction of its length (-1 = the finish road's height at the join). */
 const C_ELEV: Array<[number, number]> = [[0, -2], [0.04, 4.4], [0.15, 14], [0.3, 50], [0.45, 100], [0.6, 140], [0.7, 165], [0.76, 178], [0.79, 178], [0.85, 120], [0.89, 80], [0.94, 62], [0.97, 48], [1, -1]];
-const T1_AT = sk(880, 318);
-const T2_AT = sk(1058, 515);
+const T1_AT: XZ = [-4733, 1176];
+const T2_AT: XZ = [-5850, -200];
 const B1_AT = sk(575, 490);
 const B2_AT = sk(800, 585);
 
@@ -268,8 +268,8 @@ const ROUTE_C: XZ[] = [
 /** The drivable paths: lead-in, Route A, Route B, the shared finish road and Route C (the finish run-out is added by the generator). */
 export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: PathDef; c: PathDef; rivers: XZ[][]; lift: [XZ, XZ] } {
   const lead = world(LEAD);
-  const aNat = wind(world(ROUTE_A), 0xa11, 46, [T1_AT, T2_AT], [380, 480]);
-  const bNat = wind(world(ROUTE_B), 0xb22, 40, [B1_AT, B2_AT], [150, 150]);
+  const aNat = wind(world(ROUTE_A), 0xa11, 46, [T1_AT, T2_AT], [700, 900]);
+  const bNat = wind(world(ROUTE_B), 0xb22, 40, [B1_AT, B2_AT], [250, 250]);
   const end = world(ROUTE_A.slice(-1))[0];
   const j = junctions(aNat, bNat, end);
   const aLen = pathLength(j.a);
@@ -282,8 +282,8 @@ export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: P
     ctrl: j.a,
     elev: elev(aLen, [[0, 6], [165, 7], [330, 8], [807, 26], [2307, 96], [3922, 172], [5307, 228], [6691, 214], [7498, 170], [8306, 124]]),
     zones: [
-      { kind: 'tunnel', at: T1_AT, length: 460 },
-      { kind: 'tunnel', at: T2_AT, length: 620 },
+      { kind: 'tunnel', at: T1_AT, length: 920 },
+      { kind: 'tunnel', at: T2_AT, length: 1240 },
     ],
     areas: [[0, 'forest']],
     widths: branchWidths(aLen, 21, 21),
@@ -294,8 +294,8 @@ export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: P
     ctrl: j.b,
     elev: elev(bLen, [[0, 6], [165, 7], [330, 8], [847, 16], [2118, 40], [3178, 52], [4237, 56]]),
     zones: [
-      { kind: 'bridge', at: B1_AT, length: 130 },
-      { kind: 'bridge', at: B2_AT, length: 130 },
+      { kind: 'bridge', at: B1_AT, length: 260 },
+      { kind: 'bridge', at: B2_AT, length: 260 },
     ],
     areas: [[0, 'town'], [900, 'approach']],
     widths: branchWidths(bLen, 23, 21),

@@ -47,7 +47,7 @@ export const TOWN_PLATEAU = 16;
 /** Station platform height above the ground and minimum cable clearance. */
 const LIFT_STATION = 9;
 const LIFT_CLEAR = 12;
-export const RIVER_HALF = 7;
+export const RIVER_HALF = 14;
 export const RIVER_SLOPE = 0.5;
 /** How far below the bridge deck the river bed lies. */
 export const RIVER_BELOW_DECK = 28;
