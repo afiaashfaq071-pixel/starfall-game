@@ -1,3 +1,4 @@
+import { C_JOIN_S } from '../game/murree-layout';
 import type { MurreeNetwork, Proj, Road } from '../game/murree-map';
 
 /** What the map needs to know about the car. psi is the heading: forward = (sin psi, cos psi), left = (cos psi, -sin psi). */
@@ -15,6 +16,7 @@ interface MapData {
   roads: Array<Line & { id: string }>;
   tunnels: Line[];
   bridges: Line[];
+  flyovers: Line[];
   rivers: Line[];
   lift: Line;
   liftTowers: XZ[];
@@ -27,7 +29,7 @@ interface MapData {
   labels: Array<{ text: string; x: number; z: number; kind: 'route' | 'zone' | 'river' | 'point' }>;
 }
 
-const COLOUR = { a: '#f3b73f', b: '#62bdf0', main: '#f1f2f4', river: '#3f86ad', lift: '#e6479b', casing: 'rgba(8,10,14,0.92)', tunnel: '#14161a' };
+const COLOUR = { a: '#f3b73f', b: '#62bdf0', c: '#c47dff', main: '#f1f2f4', river: '#3f86ad', lift: '#e6479b', casing: 'rgba(8,10,14,0.92)', tunnel: '#14161a' };
 const MINI_RADIUS_M = 280;
 
 function sub(road: Road, s0: number, s1: number, step = 2): XZ[] {
@@ -49,9 +51,11 @@ function buildData(net: MurreeNetwork): MapData {
   });
   const tunnels: Line[] = [];
   const bridges: Line[] = [];
+  const flyovers: Line[] = [];
   const labels: MapData['labels'] = [];
   let ti = 0;
   let bi = 0;
+  let fi = 0;
   for (const r of net.roads)
     for (const z of r.zones) {
       const pts = sub(r, z.s0, z.s1);
@@ -60,6 +64,9 @@ function buildData(net: MurreeNetwork): MapData {
       if (z.kind === 'tunnel') {
         tunnels.push({ pts });
         labels.push({ text: `Tunnel ${++ti}`, x: mid[0], z: mid[1], kind: 'zone' });
+      } else if (z.kind === 'flyover') {
+        flyovers.push({ pts });
+        labels.push({ text: `Flyover ${++fi}`, x: mid[0], z: mid[1], kind: 'zone' });
       } else {
         bridges.push({ pts });
         labels.push({ text: `Bridge ${++bi}`, x: mid[0], z: mid[1], kind: 'zone' });
@@ -75,7 +82,9 @@ function buildData(net: MurreeNetwork): MapData {
   const fin = fr.pts[fr.pts.length - 1];
   const midA = a.pts[Math.floor(a.pts.length * 0.2)];
   const midB = b.pts[Math.floor(b.pts.length * 0.28)];
-  labels.push({ text: 'Route A', x: midA.x, z: midA.z, kind: 'route' }, { text: 'Route B', x: midB.x, z: midB.z, kind: 'route' });
+  const cRoad = net.roadById('route-c');
+  const midC = cRoad.pts[Math.floor(cRoad.pts.length * 0.3)];
+  labels.push({ text: 'Route A', x: midA.x, z: midA.z, kind: 'route' }, { text: 'Route B', x: midB.x, z: midB.z, kind: 'route' }, { text: 'Route C', x: midC.x, z: midC.z, kind: 'route' });
   labels.push({ text: 'Chairlift', x: (L.x0 + L.x1) / 2, z: (L.z0 + L.z1) / 2, kind: 'zone' });
   labels.push({ text: 'Start', x: st.pts[0].x, z: st.pts[0].z, kind: 'point' }, { text: 'Finish', x: fin.x, z: fin.z, kind: 'point' });
   const lengths: Record<string, number> = {};
@@ -84,6 +93,7 @@ function buildData(net: MurreeNetwork): MapData {
     roads,
     tunnels,
     bridges,
+    flyovers,
     rivers,
     lift: { pts: [[L.x0, L.z0], ...L.towers.map((t): XZ => [t.x, t.z]), [L.x1, L.z1]] },
     liftTowers: L.towers.map((t): XZ => [t.x, t.z]),
@@ -135,7 +145,7 @@ function stroke(c: CanvasRenderingContext2D, v: View, line: Line, width: number,
 }
 
 function roadColour(id: string): string {
-  return id === 'route-a' ? COLOUR.a : id === 'route-b' ? COLOUR.b : COLOUR.main;
+  return id === 'route-a' ? COLOUR.a : id === 'route-b' ? COLOUR.b : id === 'route-c' ? COLOUR.c : COLOUR.main;
 }
 
 function drawArrow(c: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number): void {
@@ -178,6 +188,10 @@ function drawMap(c: CanvasRenderingContext2D, d: MapData, v: View, full: boolean
     stroke(c, v, b, roadPx + 3, '#ffffff');
     stroke(c, v, b, roadPx, COLOUR.b);
   }
+  for (const f of d.flyovers) {
+    stroke(c, v, f, roadPx + 4, '#ffffff');
+    stroke(c, v, f, roadPx, COLOUR.c);
+  }
   stroke(c, v, d.lift, full ? 2 : 1.5, COLOUR.lift, [5, 4]);
   if (full) for (const t of d.liftTowers) {
     const [x, y] = toScreen(v, t[0], t[1]);
@@ -199,7 +213,7 @@ function drawMap(c: CanvasRenderingContext2D, d: MapData, v: View, full: boolean
       c.lineWidth = 4;
       c.strokeStyle = 'rgba(8,10,14,0.9)';
       c.strokeText(l.text, x, y + dy);
-      c.fillStyle = l.kind === 'route' ? (l.text.endsWith('A') ? COLOUR.a : COLOUR.b) : l.kind === 'river' ? '#8cc4e4' : l.kind === 'point' ? (l.text === 'Start' ? '#7be39b' : '#ff7b82') : '#f1f2f4';
+      c.fillStyle = l.kind === 'route' ? (l.text.endsWith('A') ? COLOUR.a : l.text.endsWith('C') ? COLOUR.c : COLOUR.b) : l.kind === 'river' ? '#8cc4e4' : l.kind === 'point' ? (l.text === 'Start' ? '#7be39b' : '#ff7b82') : '#f1f2f4';
       c.fillText(l.text, x, y + dy);
     }
   }
@@ -489,12 +503,13 @@ export class Minimap {
     const d = this.data;
     if (!d) return 0;
     const out = this.proj;
-    if (!d.net.project(car.x, car.z, out)) return 0;
+    if (!d.net.project(car.x, car.z, out, d.net.hintY)) return 0;
     const id = d.net.roads[out.road].id;
     const L = d.lengths;
     if (id === 'finish-run') return 0;
     if (id === 'finish-road') return Math.max(0, L['finish-road'] - out.s);
     if (id === 'route-a' || id === 'route-b') return Math.max(0, L[id] - out.s) + L['finish-road'];
+    if (id === 'route-c') return Math.max(0, L[id] - out.s) + Math.max(0, L['finish-road'] - C_JOIN_S);
     return Math.max(0, L.start - out.s) + Math.min(L['route-a'], L['route-b']) + L['finish-road'];
   }
 

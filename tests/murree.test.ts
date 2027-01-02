@@ -15,6 +15,8 @@ import {
   type Lot,
   type Road,
 } from '../src/game/murree-map';
+import { C_JOIN_S, C_START_S } from '../src/game/murree-layout';
+import { FLYOVER_CLEARANCE, LAYER_SEPARATION } from '../src/game/murree-map';
 import { newGroundSample, type MapWorld } from '../src/maps/world';
 import { createState, resetState, stepVehicle } from '../src/game/vehicle';
 import { DEFAULT_PARAMS } from '../src/game/params';
@@ -31,13 +33,13 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ------------------------------------------------------------------------------------------------ road system */
 test('MUR the network follows the sketch: start, Route A, Route B, finish run; about 20 km; deterministic', () => {
-  ok(net.roads.length === 5, `roads ${net.roads.length}`);
-  ok(['start', 'route-a', 'route-b', 'finish-road', 'finish-run'].every((id) => net.roads.some((r) => r.id === id)), 'road ids');
+  ok(net.roads.length === 6, `roads ${net.roads.length}`);
+  ok(['start', 'route-a', 'route-b', 'route-c', 'finish-road', 'finish-run'].every((id) => net.roads.some((r) => r.id === id)), 'road ids');
   const areas = new Set(net.roads.flatMap((r) => r.pts.map((p) => p.area)));
   ok(['approach', 'town', 'forest'].every((a) => areas.has(a as never)), [...areas].join());
   ok(murreeNetwork() === net, 'cached');
   note(`    total centreline ${net.totalLength().toFixed(0)} m: start ${start.length.toFixed(0)}, A ${routeA.length.toFixed(0)}, B ${routeB.length.toFixed(0)}`);
-  inBand('total road length m (sketch says about 20 km)', net.totalLength(), 18500, 20500);
+  inBand('total unique road length m (Route C added: about 50 km)', net.totalLength(), 46000, 52000);
   ok(routeA.length > routeB.length, 'the hill road is the longer one');
 });
 
@@ -307,6 +309,7 @@ test('MUR ground query: exact road height on the road, matches the road mesh sam
     const b = r.pts[i + 1];
     const mx = (a.x + b.x) / 2;
     const mz = (a.z + b.z) / 2;
+    net.hintY = (a.y + b.y) / 2; // the player's level: picks the deck where a flyover crosses another road
     net.groundAt(mx, mz, gs);
     worst = Math.max(worst, Math.abs(gs.height - (a.y + b.y) / 2));
   }
@@ -572,6 +575,164 @@ test('MUR signs, boulders and the tower are on the ground beside the road, never
 
 test('MUR surface grip numbers are defined for the new surfaces and ordered sensibly', () => {
   ok(SURFACE_GRIP.wetAsphalt < 1 && SURFACE_GRIP.wetAsphalt > SURFACE_GRIP.shoulder && SURFACE_GRIP.shoulder > SURFACE_GRIP.grass, 'order');
+});
+
+/* ------------------------------------------------------------------------------------------------ Route C and flyovers */
+const routeC = net.roadById('route-c');
+const flyZones = routeC.zones.filter((z) => z.kind === 'flyover');
+
+test('MUR Route C: a separate third route from the start road to the finish road, about 29 km, narrower and bendier than A and B', () => {
+  ok(routeC.parent?.road === 'start' && routeC.parent.side !== 0 && Math.abs(routeC.parent.s - C_START_S) < 1e-6, 'leaves the start road through a side junction');
+  const p0 = routeC.pts[0];
+  const sp = pointAt(start, C_START_S);
+  ok(Math.hypot(p0.x - sp.x, p0.z - sp.z) <= sp.hw + 0.6 && Math.hypot(p0.x - sp.x, p0.z - sp.z) >= sp.hw - 0.6, 'starts at the edge of the start road');
+  const e = routeC.pts[routeC.pts.length - 1];
+  const j = pointAt(finishRoad, C_JOIN_S);
+  ok(Math.hypot(e.x - j.x, e.z - j.z) <= j.hw + 1, `ends on the finish road (${Math.hypot(e.x - j.x, e.z - j.z).toFixed(1)} m from its centre line)`);
+  ok(Math.abs(e.y - j.y) < 0.05, `joins at the finish road's height (${e.y.toFixed(2)} vs ${j.y.toFixed(2)})`);
+  ok(routeC.endOpen, 'open end');
+  inBand('Route C length m', routeC.length, 27000, 31000);
+  note(`    A journey ${(start.length + routeA.length + finishRoad.length + finishRun.length).toFixed(0)} m, B journey ${(start.length + routeB.length + finishRoad.length + finishRun.length).toFixed(0)} m, C journey ${(C_START_S + routeC.length + (finishRoad.length - C_JOIN_S) + finishRun.length).toFixed(0)} m, unique network ${net.totalLength().toFixed(0)} m`);
+  let maxG = 0;
+  let maxK = 0;
+  let prevPsi = routeC.pts[0].psi;
+  for (const p of routeC.pts) {
+    maxG = Math.max(maxG, Math.abs(p.g));
+    maxK = Math.max(maxK, Math.abs(p.k));
+    ok(Math.abs(wrap(p.psi - prevPsi)) < 0.1, 'no kinks');
+    prevPsi = p.psi;
+  }
+  ok(maxG <= 0.06, `grade ${maxG.toFixed(3)}`);
+  ok(1 / maxK >= 60, `radius ${(1 / maxK).toFixed(0)} m`);
+  ok(routeC.pts[400].hw * 2 < routeA.pts[400].hw * 2, 'narrower than Route A');
+  const tight = (r: Road): number => r.pts.filter((p) => Math.abs(p.k) > 1 / 200).length / r.pts.length;
+  ok(tight(routeC) > tight(routeB), `more bends than Route B (${tight(routeC).toFixed(3)} vs ${tight(routeB).toFixed(3)})`);
+  for (let i = 1; i < routeC.pts.length; i++) {
+    const a = routeC.pts[i - 1];
+    const b = routeC.pts[i];
+    ok(Math.abs(b.y - a.y) < 0.2, 'continuous height');
+  }
+});
+
+test('MUR flyovers: Route C passes over Routes A and B at every crossing, with clearance, level decks and gentle ramps', () => {
+  ok(flyZones.length === 3, `flyovers ${flyZones.length}`);
+  const under = new Set<string>();
+  for (const p of routeC.pts) {
+    for (const r of [routeA, routeB, start, finishRoad]) {
+      const pr = newProj();
+      // nearest point of the other road: brute force in a window around the same place
+      for (let i = 0; i < r.pts.length; i += 1) {
+        const q = r.pts[i];
+        const d = Math.hypot(q.x - p.x, q.z - p.z);
+        if (d < p.hw + p.sh + q.hw + q.sh + 2) {
+          if (r === start || r === finishRoad) {
+            if (p.s > 100 && p.s < routeC.length - 100) ok(false, `Route C meets ${r.id} away from its ends at s=${p.s.toFixed(0)}`);
+            continue;
+          }
+          ok(p.zone === 3, `Route C crosses ${r.id} at s=${p.s.toFixed(0)} without being on a flyover`);
+          ok(p.y - q.y >= FLYOVER_CLEARANCE, `clearance ${(p.y - q.y).toFixed(1)} m over ${r.id}`);
+          ok(q.zone !== 2, 'never over a tunnel');
+          under.add(r.id);
+        }
+      }
+      void pr;
+    }
+  }
+  ok(under.has('route-a') && under.has('route-b'), 'crosses both A and B');
+  let maxG = 0;
+  for (const z of flyZones) {
+    ok(z.s1 - z.s0 >= 90 && z.s1 - z.s0 <= 400, `deck length ${z.s1 - z.s0} m`);
+    for (const p of routeC.pts) if (p.s >= z.s0 - 700 && p.s <= z.s1 + 700) maxG = Math.max(maxG, Math.abs(p.g));
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of routeC.pts) if (p.s >= z.s0 && p.s <= z.s1) { lo = Math.min(lo, p.g); hi = Math.max(hi, p.g); }
+    ok(hi - lo < 0.02, `deck is level (grade ${lo.toFixed(3)}..${hi.toFixed(3)})`);
+  }
+  ok(maxG <= 0.06, `ramp grade ${maxG.toFixed(3)}`);
+});
+
+/** Drive a kinematic car along a road (either way, with a lateral offset) through the real corridor and ground code. */
+function driveRoad(r: Road, reverse: boolean, lateral: number, s0 = 0, s1 = r.length): { maxJump: number; worstErr: number; moved: number } {
+  const st = createState();
+  const gs = newGroundSample();
+  net.hintY = NaN;
+  let prevH = NaN;
+  let maxJump = 0;
+  let worstErr = 0;
+  let moved = 0;
+  const n = Math.floor((s1 - s0) / 2);
+  for (let k = 0; k <= n; k++) {
+    const s = reverse ? s1 - k * 2 : s0 + k * 2;
+    const p = pointAt(r, s);
+    st.x = p.x + Math.cos(p.psi) * lateral;
+    st.z = p.z - Math.sin(p.psi) * lateral;
+    st.psi = reverse ? p.psi + Math.PI : p.psi;
+    if (k === 0) net.hintY = p.y;
+    const bx = st.x;
+    const bz = st.z;
+    net.collide(st);
+    moved = Math.max(moved, Math.hypot(st.x - bx, st.z - bz));
+    net.groundAt(st.x, st.z, gs);
+    worstErr = Math.max(worstErr, Math.abs(gs.height - p.y));
+    if (prevH === prevH) maxJump = Math.max(maxJump, Math.abs(gs.height - prevH));
+    prevH = gs.height;
+  }
+  return { maxJump, worstErr, moved };
+}
+
+test('MUR flyovers: driving over each flyover both ways keeps the car on the deck, with no height jumps and no invisible walls', () => {
+  for (const z of flyZones) for (const reverse of [false, true]) for (const lat of [0, -5, 5]) {
+    const res = driveRoad(routeC, reverse, lat, Math.max(0, z.s0 - 500), Math.min(routeC.length, z.s1 + 500));
+    ok(res.worstErr < 0.2, `on the deck (err ${res.worstErr.toFixed(2)} m, ${reverse ? 'reverse' : 'forward'}, lat ${lat})`);
+    ok(res.maxJump < 0.3, `no height jump (${res.maxJump.toFixed(2)})`);
+    ok(res.moved < 0.01, `no wall inside the corridor (${res.moved.toFixed(3)})`);
+  }
+  note(`    flyover decks: ${flyZones.map((z) => `${z.s0}-${z.s1} m`).join(', ')}`);
+});
+
+test('MUR flyovers: the roads underneath stay drivable and never snap to the deck above, in both directions', () => {
+  let checked = 0;
+  for (const r of [routeA, routeB]) {
+    for (const z of flyZones) {
+      // the crossed road: where it lies under this deck
+      const mid = pointAt(routeC, (z.s0 + z.s1) / 2);
+      let best = Infinity;
+      let at = 0;
+      for (const q of r.pts) {
+        const d = Math.hypot(q.x - mid.x, q.z - mid.z);
+        if (d < best) { best = d; at = q.s; }
+      }
+      if (best > 200) continue;
+      checked++;
+      for (const reverse of [false, true]) for (const lat of [0, -6, 6]) {
+        const res = driveRoad(r, reverse, lat, Math.max(0, at - 400), Math.min(r.length, at + 400));
+        ok(res.worstErr < 0.2, `${r.id} under the flyover: ground is the road (err ${res.worstErr.toFixed(2)})`);
+        ok(res.moved < 0.01, `${r.id}: no invisible wall under the deck (${res.moved.toFixed(3)})`);
+      }
+    }
+  }
+  ok(checked >= 3, `crossed roads checked ${checked}`);
+  ok(LAYER_SEPARATION < FLYOVER_CLEARANCE, 'layers separate cleanly');
+});
+
+test('MUR flyovers: the terrain under a deck follows the road below, not the deck', () => {
+  for (const z of flyZones) {
+    const m = pointAt(routeC, (z.s0 + z.s1) / 2);
+    const h = net.terrainHeight(m.x, m.z);
+    ok(h < m.y - 4, `ground ${h.toFixed(1)} well below the deck ${m.y.toFixed(1)}`);
+  }
+});
+
+test('MUR Route C is driven start to finish: the whole route stays in the corridor and reaches the finish road', () => {
+  const res = driveRoad(routeC, false, 0);
+  ok(res.worstErr < 0.2 && res.moved < 0.01 && res.maxJump < 0.3, `full drive ok (err ${res.worstErr.toFixed(2)}, moved ${res.moved.toFixed(3)}, jump ${res.maxJump.toFixed(2)})`);
+  const e = routeC.pts[routeC.pts.length - 1];
+  const pr = newProj();
+  net.hintY = e.y;
+  net.project(e.x, e.z, pr, net.hintY);
+  ok(net.roads[pr.road].id === 'route-c' || net.roads[pr.road].id === 'finish-road', 'the end lies on the road network');
+  const back = driveRoad(routeC, true, 0);
+  ok(back.worstErr < 0.2 && back.moved < 0.01, 'and the same in reverse');
 });
 
 void run();

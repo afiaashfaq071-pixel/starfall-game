@@ -22,7 +22,7 @@ const SPOTS = JSON.parse(process.env.SPOTS || '[]');
   const st = await page.evaluate(() => globalThis.__murreeStats());
   check('chunks are built around the spawn', st.chunksBuilt > 4 && st.trees > 100, JSON.stringify(st));
   for (const [x, z, psi, y, label] of SPOTS) {
-    await page.evaluate(([x, z, psi]) => { const g = window.__game; for (const s of [g.state, g.prev]) { s.x = x; s.z = z; s.psi = psi; s.u = 0; s.w = 0; s.r = 0; } window.__view.resetCameraMode(); window.__view.snapCamera(g.state); }, [x, z, psi]);
+    await page.evaluate(([x, z, psi, y]) => { globalThis.__murreeNet.hintY = y; const g = window.__game; for (const s of [g.state, g.prev]) { s.x = x; s.z = z; s.psi = psi; s.u = 0; s.w = 0; s.r = 0; } window.__view.resetCameraMode(); window.__view.snapCamera(g.state); }, [x, z, psi, y]);
     await page.waitForTimeout(900);
     for (const mode of ['chase', 'official', 'cockpit', 'hood']) {
       const r = await page.evaluate((mode) => { const v = window.__view; while (v.cameraMode !== mode) v.cycleCamera(); return new Promise((res) => setTimeout(() => res({ cam: v.camera.position.toArray(), mode: v.cameraMode }), 700)); }, mode);

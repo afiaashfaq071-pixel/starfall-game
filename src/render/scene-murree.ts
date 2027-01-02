@@ -20,6 +20,7 @@ import {
 } from 'three';
 import {
   BRIDGE_DEPTH,
+  FLYOVER_CLEARANCE,
   TUNNEL_HEIGHT,
   TUNNEL_HILL,
   murreeNetwork,
@@ -29,6 +30,7 @@ import {
   type Road,
   type RoadPoint,
   type Sign,
+  type ZoneKind,
   type TreeSpec,
 } from '../game/murree-map';
 import { applyWetRoad } from './wet-road';
@@ -733,7 +735,7 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
   const ha = a.hw + fa;
   const hb = b.hw + fb;
   const tone = ASPHALT_TONE(i, r.index);
-  const bridge = a.zone === 1;
+  const bridge = a.zone === 1 || a.zone === 3;
   const tunnel = a.zone === 2;
   const town = a.area === 'town' && a.zone === 0;
   const shoulderHex = bridge ? 0xb9b9b4 : tunnel ? 0x55585c : town ? 0xaaa398 : 0x6c6e6a;
@@ -808,8 +810,8 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
     // open at junction mouths: the corridor of another road is there
     if (r.parent && r.parent.side !== 0 && a.s < 9) continue;
     // no barrier across another road's surface: junction mouths, and the inner edges where a route is still half of the shared road
-    if (net.excessAt(ox, oz) < -0.2 && !tunnel) continue;
-    if (bridge || tunnel) continue; // handled by structureSegment
+    if (net.excessAt(ox, oz, a.y) < -0.2 && !tunnel) continue;
+    if (bridge || tunnel || a.zone === 3) continue; // handled by structureSegment
     if (a.area === 'town') {
       // low kerb wall along the footway: the building line is behind it
       solid.box((a.x + b.x) / 2 + Math.cos(a.psi) * (edge + side * 0.15), (a.y + b.y) / 2 + 0.2, (a.z + b.z) / 2 - Math.sin(a.psi) * (edge + side * 0.15), a.psi, Math.atan(a.g), 0.3, 0.4, Math.hypot(b.x - a.x, b.z - a.z) + 0.02, rgb(0xb9b3a8));
@@ -867,7 +869,7 @@ function structureSegment(net: MurreeNetwork, r: Road, i: number, solid: Mesher,
   if (a.zone === 0) return;
   const w = a.hw + a.sh;
   const seg = [a, b];
-  if (a.zone === 1) {
+  if (a.zone === 1 || a.zone === 3) {
     const concrete = rgb(0x8f9190);
     solid.extrude(seg, [[-(w + 0.35), -0.1], [w + 0.35, -0.1], [w + 0.35, -1.5], [-(w + 0.35), -1.5]], () => concrete);
     // parapets: concrete kerb wall with an orange steel rail on top
@@ -876,8 +878,18 @@ function structureSegment(net: MurreeNetwork, r: Road, i: number, solid: Mesher,
       solid.extrude(seg, [[o - 0.25, 0], [o + 0.25, 0], [o + 0.25, 0.9], [o - 0.25, 0.9]], () => rgb(0xb4b4ae));
       solid.extrude(seg, [[o - 0.08, 0.9], [o + 0.08, 0.9], [o + 0.08, 1.15], [o - 0.08, 1.15]], () => rgb(0xd9602a));
     }
+    // flyover: wide wall piers every ~18 m, left out wherever the road below passes (its corridor, checked at the lower level)
+    if (a.zone === 3 && Math.round(a.s) % 18 < 3 && i % 6 === 0) {
+      const g = net.terrainHeight(a.x, a.z);
+      const hgt = Math.max(1, a.y - 1.8 - g + 0.6);
+      if (net.excessAt(a.x, a.z, a.y - FLYOVER_CLEARANCE) > 3) {
+        solid.box(a.x, a.y - 1.8 - hgt / 2, a.z, a.psi, 0, w * 0.55, hgt, 1.6, rgb(0x7c7e7d));
+        for (const side of [-1, 1]) solid.box(a.x + Math.cos(a.psi) * side * w * 0.62, a.y - 1.8 - hgt / 2, a.z - Math.sin(a.psi) * side * w * 0.62, a.psi, 0, 1.3, hgt, 1.3, rgb(0x82837f));
+        solid.box(a.x, a.y - 1.95, a.z, a.psi, 0, w * 2 + 0.6, 0.6, 2.4, rgb(0x8f9190)); // pier cap
+      }
+    }
     // piers every ~21 m
-    if (Math.round(a.s) % 21 < 3 && i % 7 === 0) {
+    if (a.zone === 1 && Math.round(a.s) % 21 < 3 && i % 7 === 0) {
       const g = net.terrainHeight(a.x, a.z);
       const hgt = Math.max(1, a.y - 1.5 - g + 0.6);
       solid.box(a.x, a.y - 1.5 - hgt / 2, a.z, a.psi, 0, w * 1.2, hgt, 2.0, rgb(0x7c7e7d));
@@ -939,9 +951,17 @@ function structureSegment(net: MurreeNetwork, r: Road, i: number, solid: Mesher,
 }
 
 /** Portal walls at tunnel ends, abutments at bridge ends. */
-function endStructure(net: MurreeNetwork, r: Road, kind: 'bridge' | 'tunnel', s: number, start: boolean, solid: Mesher): void {
+function endStructure(net: MurreeNetwork, r: Road, kind: ZoneKind, s: number, start: boolean, solid: Mesher): void {
   const p = pointAt(r, s);
   const w = p.hw + p.sh;
+  if (kind === 'flyover') {
+    // abutment wall down to the ground under the deck, a few metres inside the zone
+    const f = start ? 6 : -6;
+    const g = net.terrainHeight(p.x + Math.sin(p.psi) * f, p.z + Math.cos(p.psi) * f);
+    const hgt = Math.max(2, p.y - 0.4 - g + 0.5);
+    solid.box(p.x, p.y - 0.4 - hgt / 2, p.z, p.psi, 0, (w + 1.4) * 2, hgt, 1.4, rgb(0x82837f));
+    return;
+  }
   if (kind === 'bridge') {
     solid.box(p.x, p.y - 0.4 - (BRIDGE_DEPTH + 4.6) / 2, p.z, p.psi, 0, (w + 1.4) * 2, BRIDGE_DEPTH + 4.6, 1.4, rgb(0x82837f));
     return;

@@ -19,15 +19,16 @@ const NO_ENV: EnvironmentStats = { weather: 'none', particles: 0, clouds: 0, rid
 const content: MapContent = {
   build(ctx) {
     const net = murreeNetwork();
+    net.hintY = NaN; // a new drive starts on whatever road is under the spawn
     const scene = buildMurreeScene(ctx);
     const base = buildEnvironment(ctx);
     scene.prime(MURREE_SPAWN.x, MURREE_SPAWN.z);
     const waterLift = buildWaterAndLift(ctx, net);
     // ambient traffic on the three drivable roads (the two routes and the lead-in); counts scale with road length
     const tier = ctx.quality.textureMaxSize >= 1024 ? 2 : ctx.quality.textureMaxSize >= 512 ? 1 : 0;
-    const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10], 'finish-road': [1, 2, 2] };
+    const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10], 'finish-road': [1, 2, 2], 'route-c': [6, 8, 10] };
     const draw = ctx.quality.textureMaxSize >= 512 ? 300 : 220;
-    const traffics = ['start', 'route-a', 'route-b', 'finish-road'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
+    const traffics = ['start', 'route-a', 'route-b', 'route-c', 'finish-road'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
     const environment: MapEnvironmentRuntime = {
       update(dt, cx, cy, cz, car) {
         base?.update(dt, cx, cy, cz);
@@ -54,9 +55,11 @@ const content: MapContent = {
     };
     (globalThis as { __murreeStats?: () => unknown }).__murreeStats = scene.stats;
     (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic = traffics;
+    (globalThis as { __murreeNet?: unknown }).__murreeNet = net;
     ctx.resources.cleanup(() => {
       delete (globalThis as { __murreeStats?: () => unknown }).__murreeStats;
       delete (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic;
+      delete (globalThis as { __murreeNet?: unknown }).__murreeNet;
     });
     return { spawn: { ...MURREE_SPAWN }, ground, collision, environment };
   },

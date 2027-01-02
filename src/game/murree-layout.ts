@@ -52,6 +52,8 @@ export interface PathDef {
   /** Area changes by distance. */
   areas: Array<[number, 'approach' | 'town' | 'forest' | 'viewpoint']>;
   widths: Array<[number, number]>;
+  /** Roads this one passes over on flyovers (the generator raises the deck wherever it crosses them). */
+  over?: string[];
 }
 
 /** Centripetal Catmull-Rom through the control points, sampled about every `step` metres. */
@@ -148,6 +150,10 @@ function wind(base: readonly XZ[], seed: number, amp: number, keepStraight: read
 
 const world = (l: ReadonlyArray<[number, number]>): XZ[] => l.map(([x, y]) => sk(x, y));
 
+/** Approximate places Route C crosses Route A and Route B (kept free of bends). */
+const C_CROSS: XZ[] = [[-3700, 1170], [-5400, -1670], [-5350, -2180]];
+/** Height keys for Route C by fraction of its length (-1 = the finish road's height at the join). */
+const C_ELEV: Array<[number, number]> = [[0, -2], [0.04, 4.4], [0.15, 14], [0.3, 50], [0.45, 100], [0.6, 140], [0.7, 165], [0.76, 178], [0.79, 178], [0.85, 120], [0.89, 80], [0.94, 62], [0.97, 48], [1, -1]];
 const T1_AT = sk(880, 318);
 const T2_AT = sk(1058, 515);
 const B1_AT = sk(575, 490);
@@ -246,8 +252,21 @@ function branchWidths(len: number, startFull: number, endFull: number): Array<[n
   return keys.filter((k, i) => i === 0 || k[0] > keys[i - 1][0]);
 }
 
-/** The drivable paths: lead-in, Route A, Route B and the shared finish road (the finish run-out is added by the generator). */
-export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: PathDef; rivers: XZ[][]; lift: [XZ, XZ] } {
+/** Where Route C leaves the start road (distance along it) and where it joins the finish road (distance along that). */
+export const C_START_S = 488;
+export const C_JOIN_S = 250;
+/** Route C (the difficult outer route), world metres: down the valley, round the far south-west, up the west side and back along the
+ *  north, then in over the hill road (flyovers) and down past the end of the two main routes to the finish road. */
+const ROUTE_C: XZ[] = [
+  [-424, -11.5], [-424, -140], [-470, -700], [-520, -1400], [-640, -2100], [-720, -2800], [-900, -3450], [-1500, -3750], [-2500, -3800], [-3500, -3800],
+  [-4500, -3700], [-5600, -3700], [-6700, -3800], [-7600, -3700], [-8200, -3400], [-8450, -2600], [-8450, -1500], [-8350, -200], [-8400, 1000],
+  [-8150, 2300], [-7300, 3000], [-6200, 3100], [-5000, 3000], [-4300, 2500], [-3800, 1900], [-3700, 1700], [-3700, 1250], [-3800, 700], [-4300, 200],
+  [-4700, -400], [-5050, -1000], [-5300, -1500], [-5350, -2000], [-5330, -2800], [-5500, -3050], [-5900, -3150], [-6300, -3150], [-6490, -2950],
+  [-6490, -2700], [-6490, -2606],
+];
+
+/** The drivable paths: lead-in, Route A, Route B, the shared finish road and Route C (the finish run-out is added by the generator). */
+export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: PathDef; c: PathDef; rivers: XZ[][]; lift: [XZ, XZ] } {
   const lead = world(LEAD);
   const aNat = wind(world(ROUTE_A), 0xa11, 46, [T1_AT, T2_AT], [380, 480]);
   const bNat = wind(world(ROUTE_B), 0xb22, 40, [B1_AT, B2_AT], [150, 150]);
@@ -299,5 +318,27 @@ export function murreeLayout(): { lead: PathDef; a: PathDef; b: PathDef; tail: P
     areas: [[0, 'approach']],
     widths: [[0, TRUNK_WIDTH]],
   };
-  return { lead: leadDef, a: aDef, b: bDef, tail: tailDef, rivers: [world(RIVER_1), world(RIVER_2)], lift: [sk(LIFT[0][0], LIFT[0][1]), sk(LIFT[1][0], LIFT[1][1])] };
+  // Route C leaves the start road at a right angle from its right-hand edge
+  const lp = resample(splineSamples(lead, 3), 3).pts;
+  const li = Math.round(C_START_S / 3);
+  const lt = Math.atan2(lp[li + 1][0] - lp[li - 1][0], lp[li + 1][1] - lp[li - 1][1]);
+  const rx = -Math.cos(lt);
+  const rz = Math.sin(lt);
+  const cStart: XZ = [lp[li][0] + rx * 11.5, lp[li][1] + rz * 11.5];
+  const cRoute: XZ[] = [cStart, [cStart[0] + rx * 140, cStart[1] + rz * 140], ...ROUTE_C.slice(2)];
+  const cNat = wind(cRoute, 0xc33, 64, [cStart, ROUTE_C[ROUTE_C.length - 1], C_CROSS[0], C_CROSS[1], C_CROSS[2]], [300, 300, 420, 420, 420]);
+  const cCtrl: XZ[] = [cStart, ...cNat.filter((_, i) => i > 0 && i < cNat.length - 1), ROUTE_C[ROUTE_C.length - 1]];
+  const cLen = pathLength(cCtrl);
+  const joinY = 45 - 5 * smooth(C_JOIN_S / 400);
+  const cDef: PathDef = {
+    id: 'route-c',
+    kind: 'main',
+    ctrl: cCtrl,
+    elev: C_ELEV.map(([f, y]) => [f, y === -1 ? joinY : y === -2 ? 6 * smooth(C_START_S / pathLength(lead)) : y] as [number, number]),
+    zones: [],
+    areas: [[0, 'forest']],
+    widths: [[0, 19], [60, 19], [cLen - 60, 19], [cLen - 20, 30]],
+    over: ['route-a', 'route-b'],
+  };
+  return { lead: leadDef, a: aDef, b: bDef, tail: tailDef, c: cDef, rivers: [world(RIVER_1), world(RIVER_2)], lift: [sk(LIFT[0][0], LIFT[0][1]), sk(LIFT[1][0], LIFT[1][1])] };
 }

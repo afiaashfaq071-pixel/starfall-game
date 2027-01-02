@@ -1,7 +1,7 @@
 import { BOUNCE } from './arena';
 import { planBuilding, type BuildingPlan } from './building-kit';
 import { rng } from './test-road';
-import { FINISH_RUNOUT, murreeLayout, resample, splineSamples, type PathDef } from './murree-layout';
+import { C_START_S, FINISH_RUNOUT, murreeLayout, resample, splineSamples, type PathDef } from './murree-layout';
 import type { VehicleState } from './vehicle';
 
 /**
@@ -54,6 +54,8 @@ export const RIVER_BELOW_DECK = 28;
 /** Spawn: on the approach road facing along it. */
 /** Collision radius against the road corridor (barriers, walls, kerbs): about the car's half width plus a little for its corners. */
 export const CORRIDOR_CAR_RADIUS = 1.4;
+/** Roads whose surfaces differ in height by more than this are on different levels (flyover over a road) and never share a projection. */
+export const LAYER_SEPARATION = 3.5;
 export const MURREE_SPAWN = { x: 0, z: 0, psi: -Math.PI / 2 } as const;
 
 type Cmd = { t: 'S'; len: number; g?: number; area?: AreaId } | { t: 'T'; deg: number; r: number; g?: number; area?: AreaId };
@@ -76,7 +78,7 @@ interface RoadSpec {
   path?: PathDef;
 }
 
-export type ZoneKind = 'bridge' | 'tunnel';
+export type ZoneKind = 'bridge' | 'tunnel' | 'flyover';
 export interface Zone {
   kind: ZoneKind;
   s0: number;
@@ -96,6 +98,7 @@ const SPECS: RoadSpec[] = [
   { id: 'route-a', kind: 'main', widths: LAYOUT.a.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'forest', cmds: [], endOpen: true, path: LAYOUT.a },
   { id: 'route-b', kind: 'main', widths: LAYOUT.b.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'town', cmds: [], endOpen: true, path: LAYOUT.b },
   { id: 'finish-road', kind: 'main', widths: LAYOUT.tail.widths, start: { parent: 'route-b', s: -1, side: 0 }, area: 'approach', cmds: [], path: LAYOUT.tail },
+  { id: 'route-c', kind: 'main', widths: LAYOUT.c.widths, start: { parent: 'start', s: C_START_S, side: -1 }, area: 'forest', cmds: [], endOpen: true, path: LAYOUT.c },
   {
     id: 'finish-run',
     kind: 'pad',
@@ -124,8 +127,8 @@ export interface RoadPoint {
   k: number;
   /** Grade (dy/ds). */
   g: number;
-  /** 0 open road, 1 bridge deck, 2 tunnel. */
-  zone: 0 | 1 | 2;
+  /** 0 open road, 1 bridge deck, 2 tunnel, 3 flyover deck. */
+  zone: 0 | 1 | 2 | 3;
 }
 
 export interface Road {
@@ -223,7 +226,7 @@ function generate(spec: RoadSpec, index: number, roads: Road[]): Road {
     const zk = zones.find((q) => s >= q.s0 - 1e-6 && s <= q.s1 + 1e-6);
     const zone = zk ? (zk.kind === 'bridge' ? 1 : 2) : 0;
     const sh = zone === 1 ? BRIDGE_SHOULDER : zone === 2 ? TUNNEL_SHOULDER : area === 'town' ? TOWN_SHOULDER : SHOULDER;
-    pts.push({ x, z, y, psi, s, hw: interpKeys(spec.widths, s) / 2, sh, plat: zone === 0 && area === 'town' ? TOWN_PLATEAU : 0, area, k, g: gr, zone: zone as 0 | 1 | 2 });
+    pts.push({ x, z, y, psi, s, hw: interpKeys(spec.widths, s) / 2, sh, plat: zone === 0 && area === 'town' ? TOWN_PLATEAU : 0, area, k, g: gr, zone: zone as 0 | 1 | 2 | 3 });
   };
   push(0, g);
   for (const c of spec.cmds) {
@@ -288,12 +291,75 @@ function elevation(keys: Array<[number, number]>, u: number): number {
   return (2 * t3 - 3 * t2 + 1) * keys[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * keys[i + 1][1] + (t3 - t2) * h * m[i + 1];
 }
 
+/** Deck clearance over the road below (m, road surface to underside of the deck is this minus the slab). */
+export const FLYOVER_CLEARANCE = 8;
+/** Extra deck kept level beyond the crossing on each side (m). */
+export const FLYOVER_MARGIN = 28;
+
+/**
+ * Raise a road over every crossing of the roads in `def.over`: the deck is held level (flat above the crossed road) for the crossing
+ * plus a margin and then eased back to the road's own profile over a long ramp, so no grade is steep. Edits `y` in place and returns
+ * the flyover zones (distance ranges along the new road).
+ */
+function flyovers(def: PathDef, roads: Road[], xz: ReadonlyArray<readonly [number, number]>, y: number[], ds: number, widths: Array<[number, number]>): Zone[] {
+  const over = roads.filter((r) => def.over?.includes(r.id));
+  const grid = new Map<number, RoadPoint[]>();
+  const key = (cx: number, cz: number): number => cx * 4096 + cz;
+  for (const r of over) for (const q of r.pts) {
+    const k = key(Math.floor(q.x / CELL), Math.floor(q.z / CELL));
+    let l = grid.get(k);
+    if (!l) grid.set(k, (l = []));
+    l.push(q);
+  }
+  const n = xz.length;
+  const need: number[] = new Array(n).fill(-Infinity);
+  for (let i = 0; i < n; i++) {
+    const cx = Math.floor(xz[i][0] / CELL);
+    const cz = Math.floor(xz[i][1] / CELL);
+    const hw = interpKeys(widths, i * ds) / 2 + BRIDGE_SHOULDER;
+    for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+      const l = grid.get(key(a, b));
+      if (!l) continue;
+      for (const q of l) {
+        if (Math.hypot(q.x - xz[i][0], q.z - xz[i][1]) < hw + q.hw + q.sh + 4) need[i] = Math.max(need[i], q.y + FLYOVER_CLEARANCE + 1.2);
+      }
+    }
+  }
+  // crossings: runs of flagged samples, merged when close
+  const runs: Array<[number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    if (need[i] === -Infinity) continue;
+    const last = runs[runs.length - 1];
+    if (last && i - last[1] < 40) last[1] = i;
+    else runs.push([i, i]);
+  }
+  const pad = Math.ceil(FLYOVER_MARGIN / ds);
+  const spans = runs.map(([a, b]) => {
+    let bump = 0;
+    for (let i = a; i <= b; i++) if (need[i] > -Infinity) bump = Math.max(bump, need[i] - y[i]);
+    return { i0: Math.max(0, a - pad), i1: Math.min(n - 1, b + pad), bump };
+  });
+  const out: Zone[] = [];
+  const base = y.slice();
+  for (const sp of spans) {
+    const ramp = Math.min(650, Math.max(300, 50 * sp.bump));
+    for (let i = 0; i < n; i++) {
+      const d = i < sp.i0 ? (sp.i0 - i) * ds : i > sp.i1 ? (i - sp.i1) * ds : 0;
+      if (d >= ramp) continue;
+      y[i] = Math.max(y[i], base[i] + sp.bump * (1 - smooth(d / ramp)));
+    }
+    out.push({ kind: 'flyover', s0: Math.round(sp.i0 * ds), s1: Math.round(sp.i1 * ds) });
+  }
+  return out;
+}
+
 function generatePath(spec: RoadSpec, def: PathDef, index: number, roads: Road[]): Road {
   let parent: Road['parent'] = null;
   if ('parent' in spec.start) {
     const p = roads.find((r) => r.id === (spec.start as { parent: string }).parent);
     if (!p) throw new Error(`road ${spec.id}: unknown parent`);
-    parent = { road: p.id, s: p.length, side: 0 };
+    const st = spec.start as { parent: string; s: number; side: number };
+    parent = st.side !== 0 ? { road: p.id, s: st.s, side: st.side } : { road: p.id, s: p.length, side: 0 };
   }
   const { pts: xz, length } = resample(splineSamples(def.ctrl, STEP), STEP);
   const n = xz.length;
@@ -323,19 +389,20 @@ function generatePath(spec: RoadSpec, def: PathDef, index: number, roads: Road[]
   });
   const y: number[] = [];
   for (let i = 0; i < n; i++) y.push(elevation(def.elev, (i * ds) / length));
+  if (def.over) zones.push(...flyovers(def, roads, xz, y, ds, spec.widths));
   const pts: RoadPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = i * ds;
     const zk = zones.find((q) => s >= q.s0 - 1e-6 && s <= q.s1 + 1e-6);
-    const zone = zk ? (zk.kind === 'bridge' ? 1 : 2) : 0;
+    const zone = zk ? (zk.kind === 'bridge' ? 1 : zk.kind === 'tunnel' ? 2 : 3) : 0;
     let area: AreaId = def.areas[0][1];
     for (const [from, a] of def.areas) if (s >= from) area = a;
-    const sh = zone === 1 ? BRIDGE_SHOULDER : zone === 2 ? TUNNEL_SHOULDER : area === 'town' ? TOWN_SHOULDER : SHOULDER;
+    const sh = zone === 1 || zone === 3 ? BRIDGE_SHOULDER : zone === 2 ? TUNNEL_SHOULDER : area === 'town' ? TOWN_SHOULDER : SHOULDER;
     const ip = Math.max(0, i - 2);
     const in2 = Math.min(n - 1, i + 2);
     const k = (psi[in2] - psi[ip]) / ((in2 - ip) * ds);
     const g = (y[in2] - y[ip]) / ((in2 - ip) * ds);
-    pts.push({ x: xz[i][0], z: xz[i][1], y: y[i], psi: psi[i], s, hw: interpKeys(spec.widths, s) / 2, sh, plat: zone === 0 && area === 'town' ? TOWN_PLATEAU : 0, area, k, g, zone: zone as 0 | 1 | 2 });
+    pts.push({ x: xz[i][0], z: xz[i][1], y: y[i], psi: psi[i], s, hw: interpKeys(spec.widths, s) / 2, sh, plat: zone === 0 && area === 'town' ? TOWN_PLATEAU : 0, area, k, g, zone: zone as 0 | 1 | 2 | 3 });
   }
   return { id: spec.id, index, kind: spec.kind, pts, length, parent, startOpen: parent !== null, endOpen: spec.endOpen === true, zones };
 }
@@ -483,7 +550,7 @@ class Network {
         let c = this.cells.get(key);
         if (!c) this.cells.set(key, (c = []));
         c.push(this.samples.length - 1);
-        if (i % 30 === 0) this.nodes.push({ x: p.x, z: p.z, y: p.y });
+        if (i % 30 === 0 && p.zone !== 3) this.nodes.push({ x: p.x, z: p.z, y: p.y });
       });
     }
     this.minX = minX;
@@ -568,12 +635,16 @@ class Network {
     this.generateBoulders();
   }
 
+  /** Height of the road the player is on. Lets the projection pick the right deck where a flyover crosses another road. NaN = none. */
+  hintY = NaN;
+
   private cellKey(cx: number, cz: number): number {
     return cx * 4096 + cz;
   }
 
   /** Nearest road segment, written into `out`. Returns false when no road lies within a cell of the point. */
-  project(x: number, z: number, out: Proj = newProj()): boolean {
+  project(x: number, z: number, out: Proj = newProj(), hintY = NaN): boolean {
+    const layered = hintY === hintY;
     const cx = Math.floor(x / CELL);
     const cz = Math.floor(z / CELL);
     let best = Infinity;
@@ -599,6 +670,7 @@ class Network {
             px = p0.x + dx * t;
             pz = p0.z + dz * t;
           }
+          if (layered && Math.abs((p1 ? p0.y + (p1.y - p0.y) * t : p0.y) - hintY) > LAYER_SEPARATION) continue;
           const dist = Math.hypot(x - px, z - pz);
           const hw = p1 ? p0.hw + (p1.hw - p0.hw) * t : p0.hw;
           const hwe = hw + this.flare(road, p0.s + (p1 ? (p1.s - p0.s) * t : 0));
@@ -631,6 +703,7 @@ class Network {
         }
       }
     }
+    if (!found && layered) return this.project(x, z, out);
     if (found) out.lat = (x - out.px) * Math.cos(out.psi) - (z - out.pz) * Math.sin(out.psi);
     return found;
   }
@@ -760,6 +833,7 @@ class Network {
         if (!list) continue;
         for (let n = 0; n < list.length; n++) {
           const sm = this.samples[list[n]];
+          if (this.roads[sm.road].pts[sm.i].zone === 3) continue;
           const d = Math.hypot(sm.x - x, sm.z - z);
           if (d < dmin) {
             dmin = d;
@@ -779,6 +853,7 @@ class Network {
         if (!list) continue;
         for (let n = 0; n < list.length; n++) {
           const sm = this.samples[list[n]];
+          if (this.roads[sm.road].pts[sm.i].zone === 3) continue;
           const d = Math.hypot(sm.x - x, sm.z - z);
           const w = 1 - (d - dmin) / 6;
           if (w > 0) {
@@ -802,7 +877,7 @@ class Network {
       for (const q of zr.zones) {
         if (sc < q.s0 || sc > q.s1) continue;
         if (q.kind === 'tunnel') h = Math.max(h, yRoad + TUNNEL_HILL * (1 - smooth((dmin - 13) / 26)));
-        else underBridge = dmin < 60;
+        else if (q.kind === 'bridge') underBridge = dmin < 60;
       }
     }
     // the road terrace stays put except under a bridge, where the valley opens up beneath the deck
@@ -846,8 +921,8 @@ class Network {
   }
 
   /** Distance from a point to the nearest drivable corridor edge (negative inside). */
-  excessAt(x: number, z: number): number {
-    return this.project(x, z, this.tmp) ? this.tmp.excess : Infinity;
+  excessAt(x: number, z: number, y = NaN): number {
+    return this.project(x, z, this.tmp, y) ? this.tmp.excess : Infinity;
   }
 
   /* --------------------------------------------------------------------------------------------- buildings and props */
@@ -1118,7 +1193,7 @@ class Network {
   /** Ground under a point: exact road height inside the corridor, terrain beyond. Fills `out` (see GroundSample). */
   groundAt(x: number, z: number, out: { height: number; nx: number; ny: number; nz: number; surface: { kind: string; grip: number } }): void {
     const p = this.tmp;
-    if (this.project(x, z, p) && p.excess <= 0) {
+    if (this.project(x, z, p, this.hintY) && p.excess <= 0) {
       // road slope along the heading; no cross fall
       const sp = Math.sin(p.psi);
       const cp = Math.cos(p.psi);
@@ -1152,7 +1227,8 @@ class Network {
   /** Keep the car inside the drivable corridor. Reflects the velocity component pointing out of it, like the arena walls. */
   collide(s: VehicleState): boolean {
     const p = this.tmp;
-    if (!this.project(s.x, s.z, p)) return false;
+    if (!this.project(s.x, s.z, p, this.hintY)) return false;
+    this.hintY = p.py;
     const lim = p.limit - CORRIDOR_CAR_RADIUS;
     if (p.dist <= lim) return false;
     let nx: number;
