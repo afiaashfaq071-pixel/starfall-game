@@ -1,5 +1,6 @@
 import { MURREE_SPAWN, murreeNetwork } from '../../game/murree-map';
 import { Traffic } from '../../game/traffic';
+import { collideWithTraffic } from '../../game/traffic-collision';
 import type { VehicleState } from '../../game/vehicle';
 import { buildEnvironment } from '../../render/environment-build';
 import { buildTraffic } from '../../render/traffic-view';
@@ -24,9 +25,9 @@ const content: MapContent = {
     const waterLift = buildWaterAndLift(ctx, net);
     // ambient traffic on the three drivable roads (the two routes and the lead-in); counts scale with road length
     const tier = ctx.quality.textureMaxSize >= 1024 ? 2 : ctx.quality.textureMaxSize >= 512 ? 1 : 0;
-    const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10] };
+    const perLane: Record<string, number[]> = { start: [2, 3, 3], 'route-a': [8, 11, 14], 'route-b': [6, 8, 10], 'finish-road': [1, 2, 2] };
     const draw = ctx.quality.textureMaxSize >= 512 ? 300 : 220;
-    const traffics = ['start', 'route-a', 'route-b'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
+    const traffics = ['start', 'route-a', 'route-b', 'finish-road'].map((id, k) => buildTraffic(ctx, new Traffic(net.roadById(id), 5 + k, perLane[id][tier]), draw));
     const environment: MapEnvironmentRuntime = {
       update(dt, cx, cy, cz, car) {
         base?.update(dt, cx, cy, cz);
@@ -44,7 +45,12 @@ const content: MapContent = {
     };
     const collision: CollisionWorld = {
       bounds: { minX: net.minX - 30, maxX: net.maxX + 30, minZ: net.minZ - 30, maxZ: net.maxZ + 30 },
-      resolveVehicle: (s: VehicleState) => net.collide(s),
+      // traffic first, the road corridor (barriers, walls) last, so a shove from a car can never push the player through a barrier
+      resolveVehicle: (s: VehicleState) => {
+        let hit = false;
+        for (const t of traffics) if (collideWithTraffic(s, t.traffic.cars)) hit = true;
+        return net.collide(s) || hit;
+      },
     };
     (globalThis as { __murreeStats?: () => unknown }).__murreeStats = scene.stats;
     (globalThis as { __murreeTraffic?: unknown }).__murreeTraffic = traffics;

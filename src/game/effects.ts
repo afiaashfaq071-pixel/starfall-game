@@ -12,6 +12,8 @@ export class SmokePool {
   readonly age: Float32Array;
   readonly life: Float32Array; // 0 means the slot is free
   readonly size: Float32Array;
+  /** Random spin of the puff, so neighbouring puffs do not look stamped from one picture. */
+  readonly rot: Float32Array;
   private head = 0;
 
   constructor(readonly max: number) {
@@ -23,9 +25,10 @@ export class SmokePool {
     this.age = new Float32Array(max);
     this.life = new Float32Array(max);
     this.size = new Float32Array(max);
+    this.rot = new Float32Array(max);
   }
 
-  spawn(x: number, z: number, vx: number, vz: number, size: number, life: number, baseY = 0): void {
+  spawn(x: number, z: number, vx: number, vz: number, size: number, life: number, baseY = 0, rot = 0): void {
     const i = this.head;
     this.head = (this.head + 1) % this.max;
     this.x[i] = x;
@@ -34,6 +37,7 @@ export class SmokePool {
     this.vx[i] = vx;
     this.vz[i] = vz;
     this.size[i] = size;
+    this.rot[i] = rot;
     this.age[i] = 0;
     this.life[i] = life;
   }
@@ -132,12 +136,14 @@ export interface EffectsConfig {
   skidQuads: number;
 }
 
-export const LOW_EFFECTS: EffectsConfig = { smokeMax: 40, skidQuads: 600 };
+export const LOW_EFFECTS: EffectsConfig = { smokeMax: 96, skidQuads: 600 };
 
 const WHEEL_TRACK = 0.95;
 const SKID_STEP = 0.35; // metres between skid points
 const SKID_HALF_WIDTH = 0.14;
-const SMOKE_RATE = 18; // particles per second per rear wheel at full intensity
+const SMOKE_RATE = 14; // particles per second per rear wheel at full intensity, at walking pace
+/** Along the wheel's path a puff is left at least this often (m), so at speed the puffs overlap into one continuous plume. */
+const SMOKE_SPACING = 0.55;
 
 /** Smoke and skid marks driven by rear-axle slip. Updated once per physics step. */
 export class Effects {
@@ -207,10 +213,10 @@ export class Effects {
       }
 
       if (k > 0.05) {
-        this.acc[w] += SMOKE_RATE * k * dt;
+        this.acc[w] += Math.max(SMOKE_RATE, speed / SMOKE_SPACING) * k * dt;
         while (this.acc[w] >= 1) {
           this.acc[w] -= 1;
-          this.smoke.spawn(wx, wz, vx * 0.25 + (this.rnd() - 0.5) * 0.8, vz * 0.25 + (this.rnd() - 0.5) * 0.8, 0.8 + this.rnd() * 0.5, 0.9 + this.rnd() * 0.5, this.baseY);
+          this.smoke.spawn(wx, wz, vx * 0.2 + (this.rnd() - 0.5) * 0.7, vz * 0.2 + (this.rnd() - 0.5) * 0.7, 0.9 + this.rnd() * 0.5, 0.75 + this.rnd() * 0.45, this.baseY, this.rnd() * 6.2832);
         }
       }
     }

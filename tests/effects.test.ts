@@ -17,7 +17,7 @@ test('smoke pool never exceeds its cap and never reallocates', () => {
     if (i % 3 === 0) pool.update(DT);
     if (i % 5000 === 0) peak = Math.max(peak, pool.alive());
   }
-  ok(peak <= 40 && pool.alive() <= 40, 'alive particles stay at or under the cap');
+  ok(peak <= LOW_EFFECTS.smokeMax && pool.alive() <= LOW_EFFECTS.smokeMax, 'alive particles stay at or under the cap');
   ok(refs.every((a, i) => a.length === lens[i]), 'array sizes unchanged');
   ok(pool.x === refs[0] && pool.life === refs[3], 'same arrays after one million spawns');
   note(`    peak alive ${peak} of ${pool.max}`);

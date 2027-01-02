@@ -749,7 +749,11 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
     road.quad(asphA(stops[k]), asphA(stops[k + 1]), asphB(stops[k + 1]), asphB(stops[k]), ca(k), null, true, undefined, [ca(k), ca(k + 1), cb(k + 1), cb(k)]);
   }
   // shoulders (flush with the road) and, in town, a lighter kerb line
+  const innerShoulder = r.id === 'route-a' ? -1 : r.id === 'route-b' ? 1 : 0;
+  const sharedMouth = innerShoulder !== 0 && (a.s < 145 || a.s > r.length - 145);
   for (const side of [-1, 1]) {
+    // the inner shoulder would lie on the other route's asphalt while the two are still halves of the shared road
+    if (sharedMouth && side === innerShoulder) continue;
     const sc = mul(rgb(shoulderHex), tunnel ? 0.6 * tunnelLight(a, net) : tone);
     road.quad(lat(a, side * ha), lat(a, side * (ha + a.sh)), lat(b, side * (hb + b.sh)), lat(b, side * hb), sc, null, true);
   }
@@ -764,9 +768,12 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
   const inMouth = jl.some((j) => Math.abs(a.s - j.s) < j.half);
   const startMouth = r.parent !== null && r.parent.side !== 0 && a.s < 10;
   const ew = ha - 0.35;
+  // where a route is still half of the shared road (the split and the merge) its inner edge runs through the other route: no edge line there
+  const innerSide = r.id === 'route-a' ? -1 : r.id === 'route-b' ? 1 : 0;
+  const tapered = innerSide !== 0 && (a.s < 125 || a.s > r.length - 125);
   if (!inMouth && !startMouth) {
-    strip(-ew, 0.16, white);
-    strip(ew, 0.16, white);
+    if (!(tapered && innerSide === -1)) strip(-ew, 0.16, white);
+    if (!(tapered && innerSide === 1)) strip(ew, 0.16, white);
   }
   if (r.kind !== 'pad') {
     const curved = Math.abs(a.k) > 1 / 130;
@@ -800,7 +807,8 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
     const oz = a.z - Math.sin(a.psi) * (edge + side * 0.3);
     // open at junction mouths: the corridor of another road is there
     if (r.parent && r.parent.side !== 0 && a.s < 9) continue;
-    if (net.excessAt(ox, oz) < -0.2 && !tunnel && jl.some((j) => Math.abs(a.s - j.s) < j.half)) continue;
+    // no barrier across another road's surface: junction mouths, and the inner edges where a route is still half of the shared road
+    if (net.excessAt(ox, oz) < -0.2 && !tunnel) continue;
     if (bridge || tunnel) continue; // handled by structureSegment
     if (a.area === 'town') {
       // low kerb wall along the footway: the building line is behind it
@@ -839,7 +847,14 @@ function roadSegment(net: MurreeNetwork, r: Road, i: number, road: Mesher, paint
     const drop = a.y - net.terrainHeight(lx, lz);
     if (drop > 1.6) {
       const hgt = Math.min(drop + 0.6, 9);
-      solid.box((a.x + b.x) / 2 + Math.cos(a.psi) * (edge + side * 0.45), a.y - hgt / 2 + 0.05, (a.z + b.z) / 2 - Math.sin(a.psi) * (edge + side * 0.45), a.psi, Math.atan(a.g), 0.9, hgt, Math.hypot(b.x - a.x, b.z - a.z) + 0.05, rgb(0x6e6c66));
+      // stone wall in blocks of slightly different tone, each segment a little longer than the last so bends leave no gap, and a lighter capping course
+      const tone = 0.88 + 0.2 * hash01(Math.floor(a.s / 6) * 7 + (side > 0 ? 1 : 2), r.id === 'route-a' ? 101 : 3);
+      const mx = (a.x + b.x) / 2 + Math.cos(a.psi) * (edge + side * 0.45);
+      const mz = (a.z + b.z) / 2 - Math.sin(a.psi) * (edge + side * 0.45);
+      const len = Math.hypot(b.x - a.x, b.z - a.z) + 0.35;
+      solid.box(mx, a.y - hgt / 2 + 0.05, mz, a.psi, Math.atan(a.g), 0.9, hgt, len, mul(rgb(0x6e6c66), tone));
+      if (hgt > 3.5) solid.box(mx, a.y - hgt * 0.45, mz, a.psi, Math.atan(a.g), 1.0, 0.22, len, mul(rgb(0x5d5b56), tone)); // mid-height stone course
+      solid.box(mx, a.y + 0.22, mz, a.psi, Math.atan(a.g), 1.1, 0.28, len, mul(rgb(0x9a978e), tone)); // capping stones
     }
   }
 }
@@ -1010,10 +1025,14 @@ function signMesh(m: Mesher, s: Sign): void {
 }
 
 function boulderMesh(m: Mesher, b: { x: number; y: number; z: number; r: number; sy: number; rot: number }): void {
-  const col = rgb(0x6b6a66);
+  const tone = 0.85 + 0.3 * hash01(Math.floor(b.x * 3.1), Math.floor(b.z * 1.7));
+  const col = mul(rgb(0x6b6a66), tone);
   const a = b.rot;
   m.box(b.x, b.y + b.r * b.sy * 0.45, b.z, a, 0.15, b.r * 1.9, b.r * b.sy * 1.6, b.r * 1.5, col);
   m.box(b.x + Math.cos(a) * b.r * 0.4, b.y + b.r * b.sy * 0.9, b.z - Math.sin(a) * b.r * 0.4, a + 0.7, -0.1, b.r * 1.2, b.r * b.sy, b.r, mul(col, 1.12));
+  // a smaller rock leaning on it and a flat slab at its foot, so outcrops read as clusters and not single stones
+  m.box(b.x - Math.cos(a + 1.2) * b.r * 0.95, b.y + b.r * b.sy * 0.3, b.z + Math.sin(a + 1.2) * b.r * 0.95, a + 2.1, 0.2, b.r * 0.9, b.r * b.sy * 0.75, b.r * 0.8, mul(col, 0.92));
+  if (b.r > 1.2) m.box(b.x + Math.cos(a + 2.6) * b.r * 1.1, b.y + 0.12, b.z - Math.sin(a + 2.6) * b.r * 1.1, a, 0, b.r * 1.5, 0.28, b.r * 1.1, mul(col, 1.05));
 }
 
 function towerMesh(m: Mesher, t: { x: number; y: number; z: number }): void {
@@ -1102,20 +1121,73 @@ function buildingParts(net: MurreeNetwork, l: Lot, fac: Mesher, trim: Mesher, gl
   const up: V3 = [l.x, top + 10, l.z];
   const rt = top;
   const wallRgb = wall;
+  // sloped roofs are laid in strips with a slight tone change, like corrugated sheet; fascia boards close the eaves
+  const slope = (a0: V3, a1: V3, b1: V3, b0: V3, col: V3): void => {
+    const n = 4;
+    const lerp = (p: V3, q: V3, t: number): V3 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+    for (let i = 0; i < n; i++) {
+      const c = mul(col, i % 2 === 0 ? 1 : 0.93);
+      trim.quad(lerp(a0, a1, i / n), lerp(a0, a1, (i + 1) / n), lerp(b0, b1, (i + 1) / n), lerp(b0, b1, i / n), c, up, true);
+    }
+  };
+  const fascia = (v: number, y: number): void => {
+    const c = P(0, v, y);
+    trim.box(c[0], c[1], c[2], l.psi, 0, l.w + 0.7, 0.16, 0.14, mul(trimCol, 0.85));
+  };
+  let ridge = 0;
   if (plan.roof === 1) {
     const rise = Math.min(2.6, l.w * 0.22);
+    ridge = rise;
     const rid0 = P(-hw - 0.3, 0, rt + rise);
     const rid1 = P(hw + 0.3, 0, rt + rise);
-    trim.quad(P(-hw - 0.3, -hd - 0.4, rt), P(hw + 0.3, -hd - 0.4, rt), rid1, rid0, roof, up, true);
-    trim.quad(P(-hw - 0.3, hd + 0.4, rt), P(hw + 0.3, hd + 0.4, rt), rid1, rid0, mul(roof, 0.9), up, true);
+    slope(P(-hw - 0.3, -hd - 0.4, rt), P(hw + 0.3, -hd - 0.4, rt), rid1, rid0, roof);
+    slope(P(-hw - 0.3, hd + 0.4, rt), P(hw + 0.3, hd + 0.4, rt), rid1, rid0, mul(roof, 0.9));
     trim.tri(P(-hw, -hd, rt), P(-hw, hd, rt), P(-hw, 0, rt + rise), wallRgb, [-ax, 0, -az]);
     trim.tri(P(hw, -hd, rt), P(hw, hd, rt), P(hw, 0, rt + rise), wallRgb, [ax, 0, az]);
+    fascia(hd + 0.4, rt);
+    fascia(-hd - 0.4, rt);
+  } else if (plan.roof === 3) {
+    // hip roof: four slopes meeting at a short ridge
+    const rise = Math.min(2.4, Math.min(l.w, l.d) * 0.3);
+    ridge = rise;
+    const ru = Math.max(0.3, hw - hd * 0.55);
+    const e = (u: number, v: number): V3 => P(u, v, rt);
+    const r0 = P(-ru, 0, rt + rise);
+    const r1 = P(ru, 0, rt + rise);
+    slope(e(-hw - 0.3, hd + 0.4), e(hw + 0.3, hd + 0.4), r1, r0, roof);
+    slope(e(-hw - 0.3, -hd - 0.4), e(hw + 0.3, -hd - 0.4), r1, r0, mul(roof, 0.88));
+    trim.tri(e(-hw - 0.3, -hd - 0.4), e(-hw - 0.3, hd + 0.4), r0, mul(roof, 0.8), [-ax, 0.6, -az]);
+    trim.tri(e(hw + 0.3, hd + 0.4), e(hw + 0.3, -hd - 0.4), r1, mul(roof, 0.95), [ax, 0.6, az]);
+    fascia(hd + 0.4, rt);
+    fascia(-hd - 0.4, rt);
   } else if (plan.roof === 2) {
-    trim.quad(P(-hw - 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, hd + 0.4, rt), P(-hw - 0.2, hd + 0.4, rt), roof, up, true);
+    ridge = 1.4;
+    slope(P(-hw - 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, -hd - 0.3, rt + 1.4), P(hw + 0.2, hd + 0.4, rt), P(-hw - 0.2, hd + 0.4, rt), roof);
     fac.quad(P(-hw, -hd, rt), P(hw, -hd, rt), P(hw, -hd, rt + 1.4), P(-hw, -hd, rt + 1.4), wallRgb, centre, true, [0, 0, 1, 0, 1, 0.4, 0, 0.4]);
+    fascia(hd + 0.4, rt);
   } else {
     trim.box(l.x, rt + 0.15, l.z, l.psi, 0, l.w + 0.6, 0.3, l.d + 0.6, mul(roof, 0.85));
     trim.box(l.x + ax * hw * 0.3, rt + 0.9, l.z + az * hw * 0.3, l.psi, 0, 2.2, 1.2, 2.0, mul(wallRgb, 0.9));
+    // water tanks, as on nearly every flat roof in the hills: a dark drum on a low stand
+    for (let t = 0; t < plan.tanks; t++) {
+      const tu = -hw * (0.35 + 0.3 * t);
+      const tv = -hd * 0.3 + t * 0.8;
+      const c = P(tu, tv, rt + 0.3);
+      trim.box(c[0], c[1] + 0.35, c[2], l.psi, 0, 0.9, 0.4, 0.9, rgb(0x55575a));
+      trim.box(c[0], c[1] + 1.0, c[2], l.psi + 0.4, 0, 1.15, 1.0, 1.15, rgb(0x1f2a33));
+      trim.box(c[0], c[1] + 1.55, c[2], l.psi + 0.4, 0, 0.9, 0.12, 0.9, rgb(0x2b3844));
+    }
+  }
+  if (plan.chimney) {
+    const c = P(hw * 0.45, -hd * 0.1, rt);
+    const ch = ridge + 0.9;
+    trim.box(c[0], rt + ch / 2, c[2], l.psi, 0, 0.6, ch, 0.6, rgb(0x8a4a3a));
+    trim.box(c[0], rt + ch + 0.08, c[2], l.psi, 0, 0.8, 0.16, 0.8, rgb(0x4d4a46));
+  }
+  if (plan.plinth) {
+    // stone course along the foot of the front wall
+    const c = P(0, hd + 0.05, l.y + 0.3);
+    trim.box(c[0], c[1], c[2], l.psi, 0, l.w + 0.1, 0.6, 0.14, rgb(0x86837b));
   }
 
   // ---- front kit

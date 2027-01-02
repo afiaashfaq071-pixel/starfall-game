@@ -15,7 +15,14 @@ export interface BuildingPlan {
   shutter: number;
   sign: number;
   door: number;
-  roof: 0 | 1 | 2;
+  /** 0 flat with a parapet, 1 gable, 2 shed, 3 hip. */
+  roof: 0 | 1 | 2 | 3;
+  /** A brick chimney on a pitched roof. */
+  chimney: boolean;
+  /** Rooftop water tanks on a flat roof (0 to 2), as on most hill-town buildings. */
+  tanks: number;
+  /** A stone plinth course along the foot of the front wall (houses). */
+  plinth: boolean;
   roofColour: number;
   /** 0 square, 1 tall with shutters, 2 pointed arch, 3 wide double. */
   windowStyle: 0 | 1 | 2 | 3;
@@ -65,7 +72,7 @@ export function distinctNeighbours(a: BuildingPlan, b: BuildingPlan): boolean {
   return channelDist(a.wall, b.wall) >= 40 && a.floors !== b.floors && differences(a, b) >= 4;
 }
 
-function make(r: Rand, width: number, floorsMin: number, floorsMax: number, house: boolean): BuildingPlan {
+function makeRaw(r: Rand, width: number, floorsMin: number, floorsMax: number, house: boolean): Omit<BuildingPlan, 'chimney' | 'tanks' | 'plinth'> {
   const bays = Math.max(2, Math.round(width / 3.0));
   const floors = floorsMin + Math.floor(r() * (floorsMax - floorsMin + 1));
   const groundStyle = (house ? 3 : Math.floor(r() * 4)) as 0 | 1 | 2 | 3;
@@ -112,6 +119,21 @@ function make(r: Rand, width: number, floorsMin: number, floorsMax: number, hous
     upper,
     house,
   };
+}
+
+/**
+ * Roof shape, chimney, tanks and plinth follow from a hash of the choices already drawn, so no extra random numbers are used and
+ * every street keeps the colours and heights it had; houses favour hip and gable roofs, shops flat roofs with tanks.
+ */
+function make(r: Rand, width: number, floorsMin: number, floorsMax: number, house: boolean): BuildingPlan {
+  const p = makeRaw(r, width, floorsMin, floorsMax, house);
+  const h = (Math.imul(p.wall ^ Math.imul(p.roofColour, 31), 2654435761) ^ Math.imul(p.bays * 131 + p.floors * 17 + p.windowStyle * 7, 40503)) >>> 0;
+  let roof: 0 | 1 | 2 | 3 = p.roof;
+  if (house) {
+    if (roof === 0) roof = h % 3 === 0 ? 3 : 1;
+    else if (roof === 1 && h % 3 === 1) roof = 3;
+  } else if (roof === 1 && h % 4 === 0) roof = 3;
+  return { ...p, roof, chimney: roof !== 0 && roof !== 2 && (house || h % 5 === 0) && h % 2 === 0, tanks: roof === 0 ? 1 + (h % 2) : 0, plinth: house };
 }
 
 /**

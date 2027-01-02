@@ -95,11 +95,12 @@ const SPECS: RoadSpec[] = [
   { id: 'start', kind: 'main', widths: LAYOUT.lead.widths, start: { x: 0, z: 0, y: 0, psi: 0 }, area: 'approach', cmds: [], path: LAYOUT.lead },
   { id: 'route-a', kind: 'main', widths: LAYOUT.a.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'forest', cmds: [], endOpen: true, path: LAYOUT.a },
   { id: 'route-b', kind: 'main', widths: LAYOUT.b.widths, start: { parent: 'start', s: -1, side: 0 }, area: 'town', cmds: [], endOpen: true, path: LAYOUT.b },
+  { id: 'finish-road', kind: 'main', widths: LAYOUT.tail.widths, start: { parent: 'route-b', s: -1, side: 0 }, area: 'approach', cmds: [], path: LAYOUT.tail },
   {
     id: 'finish-run',
     kind: 'pad',
     widths: [[0, 23], [30, 44]],
-    start: { parent: 'route-b', s: -1, side: 0 },
+    start: { parent: 'finish-road', s: -1, side: 0 },
     area: 'viewpoint',
     cmds: [S(FINISH_RUNOUT, 0)],
   },
@@ -396,7 +397,7 @@ export interface Lot {
   floors: number;
   /** Road height at the frontage. */
   y: number;
-  roof: 0 | 1 | 2;
+  roof: 0 | 1 | 2 | 3;
   roofColour: number;
   wallColour: number;
   balconyColour: number;
@@ -1070,6 +1071,12 @@ class Network {
         const z = p.z - side * Math.sin(p.psi) * off;
         if (this.excessAt(x, z) < 1.5) continue;
         this.boulders.push({ x, z, y: this.terrainHeight(x, z), r: 0.5 + r() * 1.5, sy: 0.55 + r() * 0.35, rot: r() * 6.28 });
+        // where the road is cut into the hillside, rock shows through the slope above it: larger outcrops close to the cutting
+        const cx = p.x + side * Math.cos(p.psi) * (p.hw + p.sh + 5);
+        const cz = p.z - side * Math.sin(p.psi) * (p.hw + p.sh + 5);
+        if (this.terrainHeight(cx, cz) - p.y > 3 && this.excessAt(cx, cz) > 1.5) {
+          this.boulders.push({ x: cx, z: cz, y: this.terrainHeight(cx, cz), r: 1.6 + r() * 1.8, sy: 0.7 + r() * 0.4, rot: r() * 6.28 });
+        }
       }
     }
   }

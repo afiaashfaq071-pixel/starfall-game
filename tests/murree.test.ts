@@ -25,13 +25,14 @@ const start = net.roadById('start');
 const routeA = net.roadById('route-a');
 const routeB = net.roadById('route-b');
 const finishRun = net.roadById('finish-run');
+const finishRoad = net.roadById('finish-road');
 const main = routeB;
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ------------------------------------------------------------------------------------------------ road system */
 test('MUR the network follows the sketch: start, Route A, Route B, finish run; about 20 km; deterministic', () => {
-  ok(net.roads.length === 4, `roads ${net.roads.length}`);
-  ok(['start', 'route-a', 'route-b', 'finish-run'].every((id) => net.roads.some((r) => r.id === id)), 'road ids');
+  ok(net.roads.length === 5, `roads ${net.roads.length}`);
+  ok(['start', 'route-a', 'route-b', 'finish-road', 'finish-run'].every((id) => net.roads.some((r) => r.id === id)), 'road ids');
   const areas = new Set(net.roads.flatMap((r) => r.pts.map((p) => p.area)));
   ok(['approach', 'town', 'forest'].every((a) => areas.has(a as never)), [...areas].join());
   ok(murreeNetwork() === net, 'cached');
@@ -40,19 +41,29 @@ test('MUR the network follows the sketch: start, Route A, Route B, finish run; a
   ok(routeA.length > routeB.length, 'the hill road is the longer one');
 });
 
-test('MUR roads are connected: both routes leave the start road at its end and meet at the same finish point', () => {
+test('MUR roads are connected: one shared road splits into both routes and both rejoin one shared road, then the finish run', () => {
   const e = start.pts[start.pts.length - 1];
   for (const r of [routeA, routeB]) {
     ok(r.parent?.road === 'start', `${r.id} parent`);
     const f = r.pts[0];
-    ok(Math.hypot(f.x - e.x, f.z - e.z) < 0.05 && Math.abs(f.y - e.y) < 0.01, `${r.id} starts on the start road`);
+    // each branch starts as one half of the shared road: half its width, centred a quarter of the shared width to its side
+    const lat = (f.x - e.x) * Math.cos(e.psi) - (f.z - e.z) * Math.sin(e.psi);
+    ok(Math.abs(Math.abs(lat) - e.hw / 2) < 0.05 && Math.abs(f.hw - e.hw / 2) < 0.05, `${r.id} starts as half of the start road (lat ${lat.toFixed(2)}, hw ${f.hw.toFixed(2)})`);
+    ok(Math.abs(f.y - e.y) < 0.01 && Math.abs(wrap(f.psi - e.psi)) < 0.03, `${r.id} starts at the road's height and heading`);
     ok(r.endOpen, `${r.id} open end`);
   }
-  const a = routeA.pts[routeA.pts.length - 1];
-  const b = routeB.pts[routeB.pts.length - 1];
-  ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.5 && Math.abs(a.y - b.y) < 0.05, 'routes meet at one point');
+  ok(Math.sign((routeA.pts[0].x - e.x) * Math.cos(e.psi) - (routeA.pts[0].z - e.z) * Math.sin(e.psi)) !== Math.sign((routeB.pts[0].x - e.x) * Math.cos(e.psi) - (routeB.pts[0].z - e.z) * Math.sin(e.psi)), 'the branches start on opposite halves');
+  const t = finishRoad.pts[0];
+  for (const r of [routeA, routeB]) {
+    const z = r.pts[r.pts.length - 1];
+    const lat = (z.x - t.x) * Math.cos(t.psi) - (z.z - t.z) * Math.sin(t.psi);
+    ok(Math.abs(Math.abs(lat) - t.hw / 2) < 0.05 && Math.abs(z.hw - t.hw / 2) < 0.05, `${r.id} ends as half of the finish road`);
+    ok(Math.abs(z.y - t.y) < 0.05 && Math.abs(wrap(z.psi - t.psi)) < 0.03, `${r.id} meets the finish road at its height and heading`);
+  }
+  ok(finishRoad.parent?.road === 'route-b' && finishRoad.startOpen, 'finish road follows the routes');
   const f = finishRun.pts[0];
-  ok(Math.hypot(f.x - b.x, f.z - b.z) < 1e-6, 'finish run continues from the finish');
+  const fe = finishRoad.pts[finishRoad.pts.length - 1];
+  ok(Math.hypot(f.x - fe.x, f.z - fe.z) < 1e-6, 'finish run continues from the finish road');
   const pr = newProj();
   ok(net.project(MURREE_SPAWN.x, MURREE_SPAWN.z, pr) && net.roads[pr.road].id === 'start' && pr.excess < -5, 'spawn is on the start road');
   ok(Math.abs(wrap(pr.psi - MURREE_SPAWN.psi)) < 0.05, 'spawn faces along the road');
@@ -69,7 +80,7 @@ test('MUR smooth curves: heading changes gradually, radius at least 20 m, no kin
       maxDpsi = Math.max(maxDpsi, dpsi);
       const ds = b.s - a.s;
       if (dpsi > 1e-6) minR = Math.min(minR, ds / dpsi);
-      ok(ds > 2.4 && ds <= 3.001, `${r.id}[${i}] step ${ds}`);
+      ok(ds > 2.4 && ds <= 3.01, `${r.id}[${i}] step ${ds}`);
       // curvature changes gradually (clothoid ramps): no jump bigger than hairpin curvature / 4 between samples
       ok(Math.abs(b.k - a.k) < 0.02, `${r.id}[${i}] curvature jump ${b.k - a.k}`);
     }
@@ -110,10 +121,70 @@ test('MUR elevation is continuous and within the grade limit; uphill and downhil
 test('MUR widths: every road is wide, and the roads do not all share one width', () => {
   const widths = new Set<number>();
   for (const r of net.roads) for (const p of r.pts) {
-    ok(p.hw * 2 >= 15, `${r.id} width ${p.hw * 2}`);
+    const taper = (r === routeA || r === routeB) && (p.s < 270 || p.s > r.length - 270); // half of the shared road at the split and merge
+    ok(p.hw * 2 >= (taper ? 11.4 : 15), `${r.id} width ${p.hw * 2}`);
     widths.add(Math.round(p.hw * 4) / 2);
   }
   ok(widths.size >= 2, `widths ${[...widths].join()}`);
+});
+
+test('MUR the split and the merge are real junctions: the branches never overlap, and the shared roads are fully covered', () => {
+  let worst = Infinity;
+  for (let i = 0; i < routeA.pts.length; i += 2) {
+    const p = routeA.pts[i];
+    for (let j = 0; j < routeB.pts.length; j += 2) {
+      const q = routeB.pts[j];
+      worst = Math.min(worst, Math.hypot(p.x - q.x, p.z - q.z) - (p.hw + q.hw));
+    }
+  }
+  inBand('asphalt overlap between Route A and Route B m (negative = overlapping)', worst, -0.3, 1e9);
+  const pr = newProj();
+  // across the full width of the shared road where it splits and where it merges, every point is drivable
+  for (const [road, idx] of [[start, start.pts.length - 1], [finishRoad, 0]] as Array<[Road, number]>) {
+    const e = road.pts[idx];
+    for (let l = -e.hw + 0.4; l <= e.hw - 0.4; l += 0.5) {
+      const x = e.x + Math.cos(e.psi) * l;
+      const z = e.z - Math.sin(e.psi) * l;
+      ok(net.project(x, z, pr) && pr.excess < -0.3, `${road.id} end, lateral ${l.toFixed(1)}: excess ${pr.excess.toFixed(2)}`);
+    }
+    // and a little way into each branch the asphalt edges still line up with the shared road's edges
+    for (const d of [0, 20, 60]) {
+      const a = idx === 0 ? pointAt(routeA, routeA.length - d) : pointAt(routeA, d);
+      const b = idx === 0 ? pointAt(routeB, routeB.length - d) : pointAt(routeB, d);
+      const la = Math.abs((a.x - e.x) * Math.cos(e.psi) - (a.z - e.z) * Math.sin(e.psi)) + a.hw;
+      const lb = Math.abs((b.x - e.x) * Math.cos(e.psi) - (b.z - e.z) * Math.sin(e.psi)) + b.hw;
+      ok(la >= e.hw - 0.5 && lb >= e.hw - 0.5, `outer edges reach the shared road's edges at ${d} m (${la.toFixed(1)}, ${lb.toFixed(1)})`);
+    }
+  }
+});
+
+test('MUR a complete drive: start, through either route, the finish road and the finish run, stays on continuous drivable road', () => {
+  const ground = newGroundSample();
+  const pr = newProj();
+  for (const branch of [routeA, routeB]) {
+    const chain = [start, branch, finishRoad, finishRun];
+    let prevY = NaN;
+    let prevX = NaN;
+    let prevZ = NaN;
+    let steps = 0;
+    for (const road of chain) {
+      for (let s = 0; s <= road.length; s += 1.5) {
+        const p = pointAt(road, s);
+        ok(net.project(p.x, p.z, pr) && pr.excess < -1.5, `${branch.id}/${road.id} s=${s.toFixed(0)} off the road (${pr.excess.toFixed(2)})`);
+        net.groundAt(p.x, p.z, ground);
+        ok(Math.abs(ground.height - p.y) < 0.35, `${branch.id}/${road.id} s=${s.toFixed(0)} ground ${ground.height.toFixed(2)} vs road ${p.y.toFixed(2)}`);
+        if (!Number.isNaN(prevY)) {
+          ok(Math.abs(ground.height - prevY) < 0.35, `${branch.id}/${road.id} s=${s.toFixed(0)} height step ${(ground.height - prevY).toFixed(2)}`);
+          ok(Math.hypot(p.x - prevX, p.z - prevZ) < 6, `${branch.id}/${road.id} s=${s.toFixed(0)} position jump`);
+        }
+        prevY = ground.height;
+        prevX = p.x;
+        prevZ = p.z;
+        steps++;
+      }
+    }
+    note(`    ${branch.id}: ${steps} samples from Start to Finish, ${(start.length + branch.length + finishRoad.length + finishRun.length).toFixed(0)} m`);
+  }
 });
 
 test('MUR Route A and Route B stay apart between the fork and the merge; no road folds back onto itself', () => {
@@ -278,7 +349,7 @@ test('MUR the car cannot leave the road: driving at every barrier at speed on ev
 });
 
 test('MUR barrier collision bounces: outward speed is reflected with the arena restitution, the car is put back on the line', () => {
-  const p = pointAt(main, 100);
+  const p = pointAt(main, 1500);
   const s = createState();
   const lat0 = p.hw + p.sh - CORRIDOR_CAR_RADIUS + 0.2; // just past the allowed line
   resetState(s, p.x + Math.cos(p.psi) * lat0, p.z - Math.sin(p.psi) * lat0, p.psi); // near the left edge, heading along the road

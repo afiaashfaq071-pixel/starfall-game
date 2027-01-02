@@ -71,7 +71,8 @@ function buildData(net: MurreeNetwork): MapData {
   const a = net.roadById('route-a');
   const b = net.roadById('route-b');
   const st = net.roadById('start');
-  const fin = b.pts[b.pts.length - 1];
+  const fr = net.roadById('finish-run');
+  const fin = fr.pts[fr.pts.length - 1];
   const midA = a.pts[Math.floor(a.pts.length * 0.2)];
   const midB = b.pts[Math.floor(b.pts.length * 0.28)];
   labels.push({ text: 'Route A', x: midA.x, z: midA.z, kind: 'route' }, { text: 'Route B', x: midB.x, z: midB.z, kind: 'route' });
@@ -492,8 +493,9 @@ export class Minimap {
     const id = d.net.roads[out.road].id;
     const L = d.lengths;
     if (id === 'finish-run') return 0;
-    if (id === 'route-a' || id === 'route-b') return Math.max(0, L[id] - out.s);
-    return Math.max(0, L.start - out.s) + Math.min(L['route-a'], L['route-b']);
+    if (id === 'finish-road') return Math.max(0, L['finish-road'] - out.s);
+    if (id === 'route-a' || id === 'route-b') return Math.max(0, L[id] - out.s) + L['finish-road'];
+    return Math.max(0, L.start - out.s) + Math.min(L['route-a'], L['route-b']) + L['finish-road'];
   }
 
   private readonly proj: Proj = { road: -1, k: -1, t: 0, px: 0, pz: 0, py: 0, dist: Infinity, lat: 0, limit: 0, excess: Infinity, psi: 0, grade: 0, s: 0, hw: 0 };
