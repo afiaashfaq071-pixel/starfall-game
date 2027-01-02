@@ -206,14 +206,22 @@ function drawMap(c: CanvasRenderingContext2D, d: MapData, v: View, full: boolean
       if (x < -10 || y < -10 || x > v.w + 10 || y > v.h + 10) continue;
       const st = pr.status(cp);
       const mine = !cur || cp.routes.includes(cur);
-      const r = (full ? 4.2 : 3) * (st === 1 ? 1.5 : 1);
+      // a small thin half-ring across the road, bulging the way the road runs (like the arch itself)
+      const [fx, fy] = toScreen(v, cp.x + Math.sin(cp.psi) * 10, cp.z + Math.cos(cp.psi) * 10);
+      const ang = Math.atan2(fy - y, fx - x);
+      const r = (full ? 6 : 4.2) * (st === 1 ? 1.25 : 1);
       c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fillStyle = st === 2 ? '#2cff7a' : mine ? '#ff3b4d' : 'rgba(255,59,77,0.4)';
-      c.fill();
-      c.lineWidth = st === 1 ? 2.2 : 1.4;
-      c.strokeStyle = st === 1 ? '#ffffff' : 'rgba(8,10,14,0.9)';
+      c.arc(x, y, r, ang - Math.PI / 2, ang + Math.PI / 2);
+      c.lineCap = 'round';
+      if (st === 1) {
+        c.lineWidth = (full ? 3.2 : 2.6) + 2;
+        c.strokeStyle = 'rgba(255,255,255,0.85)';
+        c.stroke();
+      }
+      c.lineWidth = full ? 2.2 : 1.7;
+      c.strokeStyle = st === 2 ? '#2cff7a' : mine ? '#ff3b4d' : 'rgba(255,59,77,0.45)';
       c.stroke();
+      c.lineCap = 'butt';
     }
   }
   stroke(c, v, d.lift, full ? 2 : 1.5, COLOUR.lift, [5, 4]);

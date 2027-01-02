@@ -39,9 +39,9 @@ export class CheckpointHud {
       return;
     }
     for (const e of progress.drain()) {
-      if (e.kind === 'checkpoint') this.show(`CHECKPOINT ${e.n} / ${e.total}<small>${ROUTE_NAMES[e.route]}</small>`, false, nowMs, 2200);
-      else if (e.kind === 'finish') this.show(`MURREE COMPLETED<small>${ROUTE_NAMES[e.route]} &middot; all ${e.total} checkpoints done</small>`, false, nowMs, 6500);
-      else this.show(`FINISH LOCKED<small>${e.remaining} checkpoint${e.remaining === 1 ? '' : 's'} left to take first</small>`, true, nowMs, 2600);
+      if (e.kind === 'checkpoint') this.show(`CHECKPOINT ${e.n} / ${e.total}`, false, nowMs, 550);
+      else if (e.kind === 'finish') this.show(`MURREE COMPLETED<small>${ROUTE_NAMES[e.route]} &middot; all ${e.total} checkpoints done</small>`, false, nowMs, 4500);
+      else this.show(`FINISH LOCKED<small>${e.remaining} checkpoint${e.remaining === 1 ? '' : 's'} left to take first</small>`, true, nowMs, 1600);
     }
     if (nowMs > this.toastUntil) this.toast.classList.remove('show');
     if (nowMs - this.last < 100) return;

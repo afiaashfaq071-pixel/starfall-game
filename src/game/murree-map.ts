@@ -295,6 +295,8 @@ function elevation(keys: Array<[number, number]>, u: number): number {
 export const FLYOVER_CLEARANCE = 8;
 /** Extra deck kept level beyond the crossing on each side (m). */
 export const FLYOVER_MARGIN = 28;
+/** Length (m) over which the embankment at each end of a flyover eases down to the ground under the deck. */
+export const FLYOVER_TAPER = 120;
 
 /**
  * Raise a road over every crossing of the roads in `def.over`: the deck is held level (flat above the crossed road) for the crossing
@@ -553,6 +555,7 @@ class Network {
         if (i % 30 === 0 && p.zone !== 3) this.nodes.push({ x: p.x, z: p.z, y: p.y });
       });
     }
+    this.buildTaper();
     this.minX = minX;
     this.maxX = maxX;
     this.minZ = minZ;
@@ -880,9 +883,53 @@ class Network {
         else if (q.kind === 'bridge') underBridge = dmin < 60;
       }
     }
+    // under the first and last stretch of a flyover the embankment runs on and eases down to the ground below, instead of dropping off a cliff
+    h = this.flyoverTaper(h, x, z, smooth((dmin - flat) / width));
     // the road terrace stays put except under a bridge, where the valley opens up beneath the deck
     h = this.riverCarve(h, x, z, underBridge ? 1 : smooth((dmin - flat - 4) / 18), underBridge, yRoad);
     return h;
+  }
+
+  /** Flyover deck samples near each end of a deck, in cells, for the embankment taper. */
+  private taper = new Map<number, Array<{ x: number; z: number; y: number; w: number; half: number }>>();
+
+  private buildTaper(): void {
+    for (const r of this.roads) {
+      for (const z of r.zones) {
+        if (z.kind !== 'flyover') continue;
+        for (const p of r.pts) {
+          if (p.s < z.s0 || p.s > z.s1) continue;
+          const inside = Math.min(p.s - z.s0, z.s1 - p.s);
+          if (inside >= FLYOVER_TAPER) continue;
+          const k = this.cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+          let l = this.taper.get(k);
+          if (!l) this.taper.set(k, (l = []));
+          l.push({ x: p.x, z: p.z, y: p.y, w: 1 - smooth(inside / FLYOVER_TAPER), half: p.hw + p.sh });
+        }
+      }
+    }
+  }
+
+  private flyoverTaper(h: number, x: number, z: number, far: number): number {
+    if (this.taper.size === 0) return h;
+    const cx = Math.floor(x / CELL);
+    const cz = Math.floor(z / CELL);
+    let best = 0;
+    let by = 0;
+    for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+      const l = this.taper.get(this.cellKey(a, b));
+      if (!l) continue;
+      for (const q of l) {
+        const d = Math.hypot(q.x - x, q.z - z);
+        const w = q.w * (1 - smooth((d - q.half - 2) / 28));
+        if (w > best) {
+          best = w;
+          by = q.y;
+        }
+      }
+    }
+    const w = best * far;
+    return w > 0 ? h * (1 - w) + by * w : h;
   }
 
   /**

@@ -723,6 +723,24 @@ test('MUR flyovers: the terrain under a deck follows the road below, not the dec
   }
 });
 
+test('MUR flyovers: no cliff beside the deck where the embankment meets the ground under it (slope stays gentle, roads below keep their own height)', () => {
+  for (const z of flyZones) for (const lat of [14, 22, 34]) for (const [from, to] of [[z.s0 - 60, z.s0 + 120], [z.s1 - 120, z.s1 + 60]]) {
+    let prev = NaN;
+    let worst = 0;
+    for (let s = from; s <= to; s += 3) {
+      const p = pointAt(routeC, Math.max(0, Math.min(routeC.length, s)));
+      const qx = p.x + Math.cos(p.psi) * lat;
+      const qz = p.z - Math.sin(p.psi) * lat;
+      const h = net.terrainHeight(qx, qz);
+      // beside the crossed road its own embankment is what shapes the ground; only the deck's own end is judged here
+      const nearOther = [routeA, routeB].some((r) => r.pts.some((q, i) => i % 3 === 0 && Math.hypot(q.x - qx, q.z - qz) < 45));
+      if (prev === prev && !nearOther) worst = Math.max(worst, Math.abs(h - prev) / 3);
+      prev = h;
+    }
+    ok(worst < 0.55, `terrain slope along the deck edge (lateral ${lat} m) ${worst.toFixed(2)}`);
+  }
+});
+
 test('MUR Route C is driven start to finish: the whole route stays in the corridor and reaches the finish road', () => {
   const res = driveRoad(routeC, false, 0);
   ok(res.worstErr < 0.2 && res.moved < 0.01 && res.maxJump < 0.3, `full drive ok (err ${res.worstErr.toFixed(2)}, moved ${res.moved.toFixed(3)}, jump ${res.maxJump.toFixed(2)})`);
